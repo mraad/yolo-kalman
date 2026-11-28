@@ -136,6 +136,7 @@ def main():
     ap.add_argument("--render", metavar="SEQ", help="only draw <out>/tracks/<variant>/SEQ.txt to <out>/SEQ_<variant>.mp4")
     ap.add_argument("--variant", default="ours")
     a = ap.parse_args()
+    a.device = int(a.device) if a.device.isdigit() else a.device  # "0" = CUDA device 0 (torch.device("0") is invalid)
     if a.render:
         v = a.variant.replace(" ", "_")
         out_mp4 = Path(a.out) / f"{a.render}_{v}.mp4"
@@ -160,6 +161,9 @@ def main():
         "ours no-reid": lambda: run_ours(dets, fps, TrackerConfig(**base, use_appearance=False), False),
         "ours ByteTrack-like": lambda: run_ours(dets, fps, TrackerConfig(
             **base, use_appearance=False, use_oru=False, ocm_weight=0.0, ocr_max_gap=0, lost_buffer_s=1.0), False),
+        # chosen on this val split (optimistic): low-quality R inflation off, no re-ID, no Mahalanobis gate
+        "ours tuned": lambda: run_ours(dets, fps, TrackerConfig(
+            **base, low_quality_r_scale=1.0, low_quality_size_r_scale=1.0, use_appearance=False, gate_chi2=1e9), False),
     }
     for n in ("ByteTrackTracker", "OCSORTTracker", "BoTSORTTracker"):
         variants[f"lib {n[:-7]}"] = lambda n=n: run_lib(dets, fps, n)

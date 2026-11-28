@@ -22,7 +22,7 @@ REQUIRE_E2E=1 ./run.sh -m pytest -rs -q               # all tests
 python3 docs/build_docs.py                            # docs/index.src.html -> docs/index.html
 ```
 No linter configured. Edit `docs/index.src.html`, never the generated `docs/index.html`; the build
-reads `results/bench/bench_audit_{gpu_hungarian,lapjv}.json`.
+reads `results/bench/bench_dedup_{gpu_hungarian,lapjv}.json` and `results/mot17_1280/metrics.json`.
 
 ## Run things through `./run.sh`
 - `./run.sh <script.py | -m pytest ...>` = `.venv/bin/python -I` with **LD_LIBRARY_PATH unset**.
