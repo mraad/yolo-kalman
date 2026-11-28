@@ -21,8 +21,8 @@ _STD = torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1)
 
 
 class AppearanceEncoder:
-    def __init__(self, device: int = 0, crop_hw=(128, 64), arch: str = "resnet18"):
-        self.device = torch.device("cuda", device)
+    def __init__(self, device: int | str = 0, crop_hw=(128, 64), arch: str = "resnet18"):
+        self.device = torch.device("cuda", device) if isinstance(device, int) else torch.device(device)
         if arch == "resnet18":
             m = torchvision.models.resnet18(weights=torchvision.models.ResNet18_Weights.IMAGENET1K_V1)
             self.dim = 512

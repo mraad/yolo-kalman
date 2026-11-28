@@ -186,11 +186,11 @@ class TRTYolo:
 class TorchYolo:
     """Fallback: Ultralytics weights run as a plain FP16 torch module (raw head, our own NMS)."""
 
-    def __init__(self, weights: str | Path, device: int = 0, imgsz=(384, 640), conf: float = 0.1,
+    def __init__(self, weights: str | Path, device: int | str = 0, imgsz=(384, 640), conf: float = 0.1,
                  iou: float = 0.6, max_det: int = 200, classes: list[int] | None = None):
         from ultralytics import YOLO
 
-        self.device = torch.device("cuda", device)
+        self.device = torch.device("cuda", device) if isinstance(device, int) else torch.device(device)
         y = YOLO(str(weights))
         self.names = {int(k): v for k, v in y.names.items()}
         m = y.model.fuse().eval().half().to(self.device)

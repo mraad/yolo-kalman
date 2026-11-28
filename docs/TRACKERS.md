@@ -1,0 +1,127 @@
+# roboflow `trackers` vs yolo-kalman's tracker
+
+Exploration on branch `explore/trackers-integration`. Library: `../trackers` (roboflow/trackers 2.7.1,
+Apache-2.0): SORT, ByteTrack, OC-SORT, BoT-SORT, C-BIoU, McByte, plus CMC, re-ID, TrackEval-style eval.
+
+## What the library is
+
+- One tracker object per stream, `update(sv.Detections, frame=None) -> sv.Detections`.
+- CPU numpy and scipy; per-tracklet Python objects. No batching over streams, no GPU state.
+- BoT-SORT re-ID needs an image encoder (`reid_model`) and the frame. Appearance only counts when
+  IoU >= 1 - `proximity_threshold` (0.5), as in the BoT-SORT paper.
+- CMC (sparse optical flow / ECC, OpenCV, CPU) in OC-SORT, BoT-SORT, McByte. BoT-SORT also takes a
+  precomputed `cmc_transform` (2x3 affine).
+
+## Experiment
+
+`scratch/compare_trackers.py`: identical simulated detections (`Scene.detections`, the unit-test
+simulator) go into our `MultiStreamTracker` (CPU, `assign="lapjv"`, eager) and into each library
+tracker. The scenes are gap 10/30/60/120 (grey bar), crossing, and speed change while hidden.
+There are 3 seeds, at `fp_rate` 0 and 0.5. Library trackers run with the default 30-frame buffer
+and with 240 frames (= our `lost_buffer_s=8`). BoT-SORT+reid receives the simulator's embeddings
+through a patched `extract_detection_embeddings`. Full tables: `results/compare_trackers.md`.
+
+Summary (fp_rate 0.5, mean over 18 runs):
+
+| tracker | HOTA | IDF1 | IDSW / run | ids per object |
+|---|---|---|---|---|
+| ours | 0.906 | 0.970 | 0.00 | 1.00 |
+| ours, no re-ID | 0.865 | 0.909 | 0.22 | 1.18 |
+| OC-SORT, buffer 240 | 0.839 | 0.898 | 0.17 | 1.17 |
+| best of the others (any buffer) | 0.719 | 0.687 | 2.17 | 1.83 |
+
+- Only OC-SORT with a long buffer keeps ids through the bar. It still fails speed-change (no
+  long-range re-ID). SORT, ByteTrack, BoT-SORT, C-BIoU and McByte lose every bar-occluded object, even
+  at gap 10. The cause is partial, low-score boxes while an object slides behind the bar: these drag the
+  KF, so the reappearing box no longer overlaps the prediction. Our tracker guards against this
+  (`low_quality_r_scale`, `freeze_size_when_lost`, ORU, OCR).
+- BoT-SORT+reid = BoT-SORT exactly: the encoder ran on 221 of 223 frames, but the IoU proximity gate
+  blocks appearance once a track has drifted. BoT-SORT's re-ID does not bridge gaps. Our S4 re-ID stage
+  and id recovery do.
+- With CMC off and a static scene, BoT-SORT, C-BIoU and McByte give near-identical results here.
+- Speed: library ~0.35 ms/frame per stream on CPU. Ours at 4.3 ms/frame is CPU eager with a
+  single stream, so the two numbers are not comparable. The production path is GPU-batched with one
+  sync per batch (README throughput).
+- Caveat: synthetic scenes favour exactly what our tracker was built for. The library's published
+  MOT17, DanceTrack and SportsMOT numbers are not tested here.
+
+## Metric cross-check
+
+Library `evaluate_mot_sequence` (TrackEval parity) vs our `metrics.hota` / `metrics.clear_id`, on
+gap030, crossing and speed_change (ours and ByteTrack outputs): HOTA, IDF1, MOTA and IDSW match to
+4 decimals. Our HOTA re-implementation is confirmed.
+
+## Verdict: use, do not replace
+
+Replacing our tracker with a library tracker is not worth it. It is less accurate on our occlusion
+cases. It would also need one GPU-to-CPU copy and one Python loop per stream per frame, which
+breaks the `[S,M]` GPU state, the CUDA graphs and the one-sync-per-batch design.
+
+Worth taking:
+
+1. **Baselines and regression checks**: keep `scratch/compare_trackers.py`. To score the library on
+   real data, run it on recorded real-pipeline detections (`scratch/real_replay.py` records them).
+2. **Metric oracle**: `trackers.eval` as an independent check of `metrics.py` (done above). It can also
+   score MOT17-format sequences if we ever evaluate on public benchmarks (`trackers download`).
+3. **Camera motion compensation**: the one feature we lack. Port it as a precomputed per-stream 2x3
+   affine applied to KF mean/cov on GPU, before predict. That is a small element-wise op in
+   `_pre_core`, and it stays shape-static. Estimate the affine on GPU (or reuse the library's
+   `CMC.estimate` on downscaled frames). Only worth doing if the target footage has a moving camera;
+   check the real clips first.
+4. Not worth taking: C-BIoU (it changed nothing here; our partial-occlusion handling covers the same
+   case), and McByte masks (SAM/Cutie per frame is far outside the throughput budget).
+
+## Reproduce
+
+The library is not a project dependency. A throwaway venv (any OS, CPU torch) is enough:
+
+```
+uv venv --python 3.12 /tmp/tv && uv pip install --python /tmp/tv/bin/python torch lap motmetrics \
+    -e ../trackers -e .
+/tmp/tv/bin/python -I scratch/compare_trackers.py --fp 0 0.5 --seeds 3
+```
+
+## MOT17 val (real footage, ground truth)
+
+Data: `trackers download mot17 --split val` (equivalent: the three `mot17-val-*.zip` archives in
+`data/mot17/`, gitignored, CC BY-NC-SA 3.0, so do not publish frames). It is the second half of the
+7 MOT17 train sequences, 2,652 frames. Script: `scratch/eval_mot17.py`. It runs without
+NVDEC/TensorRT: JPEG frames, `TorchYolo` (yolo26m.pt, FP16, conf 0.1, persons only),
+`AppearanceEncoder`, and our tracker (CPU, lapjv, all 7 sequences as parallel streams). It ran on a
+Mac (mps). Detections are cached once per input size and every tracker replays the same boxes.
+Scored with `trackers.eval` (TrackEval parity, MOT17 class config). Library trackers use defaults.
+
+| tracker | 384x640 HOTA | IDF1 | IDSW | 736x1280 HOTA | IDF1 | IDSW |
+|---|---|---|---|---|---|---|
+| ours (defaults) | 34.6 | 35.4 | 263 | 43.6 | 48.4 | 428 |
+| ours, no re-ID | 36.5 | 39.2 | 235 | 46.8 | 54.4 | 416 |
+| ours, ByteTrack-like | 36.4 | 38.7 | 260 | 46.6 | 54.2 | 426 |
+| lib ByteTrack | 38.4 | 40.3 | 89 | 48.9 | 56.3 | 154 |
+| lib OC-SORT | 37.4 | 39.5 | 55 | 43.4 | 50.3 | 131 |
+| lib BoT-SORT (no CMC, no re-ID) | 38.9 | 41.0 | 72 | 48.0 | 55.3 | 138 |
+| ours, `low_quality_r_scale=1`, no re-ID | 40.9 | 45.4 | 128 | 50.6 | 60.6 | 207 |
+| ours, both low-q scales 1, no re-ID, no gate | 40.4 | 44.0 | 88 | **51.1** | 60.2 | 147 |
+
+Results (unfavourable for our defaults):
+
+- With defaults our tracker is the worst on association (most ID switches). The synthetic win does
+  not carry over to MOT17.
+- The main cause is `low_quality_r_scale=1e4`: every box with score < `high_thresh` (0.5) is treated
+  as an occlusion artefact and barely updates the KF. In MOT17, many true pedestrians score below 0.5
+  (small, crowded), so their tracks coast and switch. Turning this off gives +3.5 to +4 HOTA.
+  The shape-based part (`low_quality_size_r_scale`) helps a little with re-ID on and is neutral
+  without it.
+- The ImageNet ResNet-18 embeddings hurt by 2-3 HOTA. Crowds of similar pedestrians produce wrong
+  appearance matches, because the encoder is not trained for re-ID. The synthetic tests use
+  idealised embeddings, which hides this.
+- The Mahalanobis gate is roughly neutral for HOTA, but removing it cuts ID switches.
+- With these three changes our tracker beats every library tracker at both input sizes
+  (51.1 vs 48.9 HOTA at 736x1280).
+- The detector dominates DetA. At 384x640 (the production engine size) recall is 32%. At 736x1280
+  DetA rises from 26.5 to 40.9.
+- Caveats: one split, no tuning on held-out data. These settings are chosen on the same val set,
+  so they are optimistic. Defaults were not changed: the synthetic tests rely on low-q handling and
+  re-ID, so any default change needs both suites (and the real-clip checks) re-run.
+
+Reproduce: `python -I scratch/eval_mot17.py --device mps [--imgsz 736 1280 --out results/mot17_1280]`
+(`--device 0` on the GPU host; add `--skip-detect` to replay the cached detections only).

@@ -1,0 +1,548 @@
+[
+ {
+  "streams": 1,
+  "gpus": [
+   0
+  ],
+  "workers": 1,
+  "frames": 1200,
+  "wall_s": 0.9664078769274056,
+  "fps_total": 1241.7117333679819,
+  "fps_per_stream": 1241.7117333679819,
+  "per_gpu": {
+   "0": {
+    "gpu": 0,
+    "frames": 1200,
+    "wall": 0.9664078769274056,
+    "timing": {
+     "decode": 0.08652036334387958,
+     "preprocess": 0.0353964613750577,
+     "detect": 0.38122901786118746,
+     "embed": 0.5508904447779059,
+     "track": 0.6126310476101935
+    },
+    "tracker": {
+     "gpu_pre": 0.08837356781214487,
+     "match": 0.1846610886529088,
+     "gpu_post": 0.1964941762611268,
+     "host": 0.5808622348122299,
+     "sync_wait": 0.2530822427943349
+    },
+    "streams": 1,
+    "ids": [
+     57
+    ]
+   }
+  },
+  "nvml": [
+   {
+    "util_mean": 54.63636363636363,
+    "util_max": 74,
+    "nvdec_mean": 5.090909090909091,
+    "mem_max_gb": 6.01202392578125,
+    "power_mean_w": 159.81936363636362
+   }
+  ],
+  "outer_wall_s": 1.0914838314056396,
+  "fps_runs": [
+   1238.0,
+   1241.7,
+   1247.9
+  ],
+  "tag": "dedup_gpu_hungarian",
+  "cfg": {
+   "engine": "models/yolo26m_384x640_b64_e2e_fp16.engine",
+   "chunk": 8,
+   "max_frames": 1200,
+   "use_reid": true,
+   "overlap": true,
+   "profile": false,
+   "classes": [
+    0,
+    1,
+    2,
+    3,
+    5,
+    7,
+    14,
+    15,
+    16
+   ],
+   "tracker": {
+    "assign": "gpu_hungarian"
+   }
+  }
+ },
+ {
+  "streams": 4,
+  "gpus": [
+   0,
+   1
+  ],
+  "workers": 2,
+  "frames": 4800,
+  "wall_s": 1.2973498448263854,
+  "fps_total": 3699.8501361383737,
+  "fps_per_stream": 924.9625340345934,
+  "per_gpu": {
+   "0": {
+    "gpu": 0,
+    "frames": 2400,
+    "wall": 1.2973498448263854,
+    "timing": {
+     "decode": 0.12293997989036143,
+     "preprocess": 0.06222317274659872,
+     "detect": 0.5479559884406626,
+     "embed": 0.7231427158694714,
+     "track": 0.9857297993730754
+    },
+    "tracker": {
+     "gpu_pre": 0.18867497560754445,
+     "match": 0.2867077121287587,
+     "gpu_post": 0.2895178878530862,
+     "host": 0.9496855561155826,
+     "sync_wait": 0.4713427140377462
+    },
+    "streams": 2,
+    "ids": [
+     57,
+     39
+    ]
+   },
+   "1": {
+    "gpu": 1,
+    "frames": 2400,
+    "wall": 1.282263845903799,
+    "timing": {
+     "decode": 0.12397274863906205,
+     "preprocess": 0.06019414751790464,
+     "detect": 0.5516256834380329,
+     "embed": 0.7088469977024943,
+     "track": 0.9518730302806944
+    },
+    "tracker": {
+     "gpu_pre": 0.1836490878239274,
+     "match": 0.27329833614081184,
+     "gpu_post": 0.2883050882816311,
+     "host": 0.9173774993978441,
+     "sync_wait": 0.4486735954415053
+    },
+    "streams": 2,
+    "ids": [
+     54,
+     2
+    ]
+   }
+  },
+  "nvml": [
+   {
+    "util_mean": 67.8,
+    "util_max": 82,
+    "nvdec_mean": 8.8,
+    "mem_max_gb": 6.237548828125,
+    "power_mean_w": 259.3999333333333
+   },
+   {
+    "util_mean": 63.0,
+    "util_max": 81,
+    "nvdec_mean": 9.066666666666666,
+    "mem_max_gb": 6.251220703125,
+    "power_mean_w": 236.17906666666667
+   }
+  ],
+  "outer_wall_s": 1.4640066623687744,
+  "fps_runs": [
+   3675.5,
+   3699.9,
+   3701.5
+  ],
+  "tag": "dedup_gpu_hungarian",
+  "cfg": {
+   "engine": "models/yolo26m_384x640_b64_e2e_fp16.engine",
+   "chunk": 8,
+   "max_frames": 1200,
+   "use_reid": true,
+   "overlap": true,
+   "profile": false,
+   "classes": [
+    0,
+    1,
+    2,
+    3,
+    5,
+    7,
+    14,
+    15,
+    16
+   ],
+   "tracker": {
+    "assign": "gpu_hungarian"
+   }
+  }
+ },
+ {
+  "streams": 8,
+  "gpus": [
+   0,
+   1
+  ],
+  "workers": 2,
+  "frames": 9600,
+  "wall_s": 2.0922389349434525,
+  "fps_total": 4588.386077548768,
+  "fps_per_stream": 573.548259693596,
+  "per_gpu": {
+   "1": {
+    "gpu": 1,
+    "frames": 4800,
+    "wall": 2.073198698926717,
+    "timing": {
+     "decode": 0.31580750411376357,
+     "preprocess": 0.17934105126187205,
+     "detect": 1.0840062038041651,
+     "embed": 0.963414792669937,
+     "track": 1.771344184409827
+    },
+    "tracker": {
+     "gpu_pre": 0.45871004794537934,
+     "match": 0.4723200311735272,
+     "gpu_post": 0.47254364821314887,
+     "host": 1.735573124140501,
+     "sync_wait": 0.809731199638918
+    },
+    "streams": 4,
+    "ids": [
+     54,
+     2,
+     57,
+     39
+    ]
+   },
+   "0": {
+    "gpu": 0,
+    "frames": 4800,
+    "wall": 2.0922389349434525,
+    "timing": {
+     "decode": 0.3164264240767807,
+     "preprocess": 0.20244854246266186,
+     "detect": 1.0766941506881267,
+     "embed": 0.9897058496717364,
+     "track": 1.7975161748472601
+    },
+    "tracker": {
+     "gpu_pre": 0.46910601582378186,
+     "match": 0.4865974715724586,
+     "gpu_post": 0.4732665924727919,
+     "host": 1.7601240242365748,
+     "sync_wait": 0.8357517917174846
+    },
+    "streams": 4,
+    "ids": [
+     57,
+     39,
+     62,
+     54
+    ]
+   }
+  },
+  "nvml": [
+   {
+    "util_mean": 74.25,
+    "util_max": 91,
+    "nvdec_mean": 12.083333333333334,
+    "mem_max_gb": 6.7939453125,
+    "power_mean_w": 334.07633333333337
+   },
+   {
+    "util_mean": 75.91666666666667,
+    "util_max": 90,
+    "nvdec_mean": 12.166666666666666,
+    "mem_max_gb": 6.7939453125,
+    "power_mean_w": 339.585875
+   }
+  ],
+  "outer_wall_s": 2.3643836975097656,
+  "fps_runs": [
+   4505.4,
+   4588.4,
+   4595.3
+  ],
+  "tag": "dedup_gpu_hungarian",
+  "cfg": {
+   "engine": "models/yolo26m_384x640_b64_e2e_fp16.engine",
+   "chunk": 8,
+   "max_frames": 1200,
+   "use_reid": true,
+   "overlap": true,
+   "profile": false,
+   "classes": [
+    0,
+    1,
+    2,
+    3,
+    5,
+    7,
+    14,
+    15,
+    16
+   ],
+   "tracker": {
+    "assign": "gpu_hungarian"
+   }
+  }
+ },
+ {
+  "streams": 16,
+  "gpus": [
+   0,
+   1
+  ],
+  "workers": 2,
+  "frames": 19200,
+  "wall_s": 3.6427524401806295,
+  "fps_total": 5270.739726427291,
+  "fps_per_stream": 329.4212329017057,
+  "per_gpu": {
+   "0": {
+    "gpu": 0,
+    "frames": 9600,
+    "wall": 3.6427524401806295,
+    "timing": {
+     "decode": 0.8459650906734169,
+     "preprocess": 0.47593012615107,
+     "detect": 2.3464345769025385,
+     "embed": 1.2626330079510808,
+     "track": 3.46818828699179
+    },
+    "tracker": {
+     "gpu_pre": 0.6364784636870018,
+     "match": 1.0616333116590968,
+     "gpu_post": 1.1943832646608359,
+     "host": 3.420632599852979,
+     "sync_wait": 1.9089148680213839
+    },
+    "streams": 8,
+    "ids": [
+     57,
+     39,
+     62,
+     54,
+     2,
+     57,
+     39,
+     62
+    ]
+   },
+   "1": {
+    "gpu": 1,
+    "frames": 9600,
+    "wall": 3.586955121019855,
+    "timing": {
+     "decode": 0.8371022366918623,
+     "preprocess": 0.4769047163426876,
+     "detect": 2.3415358543861657,
+     "embed": 1.215139522915706,
+     "track": 3.4036400471813977
+    },
+    "tracker": {
+     "gpu_pre": 0.6078492804691205,
+     "match": 1.1013613417744619,
+     "gpu_post": 1.1456373102664938,
+     "host": 3.365103564923629,
+     "sync_wait": 1.8921005483716726
+    },
+    "streams": 8,
+    "ids": [
+     54,
+     2,
+     57,
+     39,
+     62,
+     54,
+     2,
+     57
+    ]
+   }
+  },
+  "nvml": [
+   {
+    "util_mean": 87.2,
+    "util_max": 100,
+    "nvdec_mean": 14.65,
+    "mem_max_gb": 7.97509765625,
+    "power_mean_w": 418.86274999999995
+   },
+   {
+    "util_mean": 84.1,
+    "util_max": 100,
+    "nvdec_mean": 14.45,
+    "mem_max_gb": 7.97509765625,
+    "power_mean_w": 410.907425
+   }
+  ],
+  "outer_wall_s": 3.997737169265747,
+  "fps_runs": [
+   5220.0,
+   5270.7,
+   5272.2
+  ],
+  "tag": "dedup_gpu_hungarian",
+  "cfg": {
+   "engine": "models/yolo26m_384x640_b64_e2e_fp16.engine",
+   "chunk": 8,
+   "max_frames": 1200,
+   "use_reid": true,
+   "overlap": true,
+   "profile": false,
+   "classes": [
+    0,
+    1,
+    2,
+    3,
+    5,
+    7,
+    14,
+    15,
+    16
+   ],
+   "tracker": {
+    "assign": "gpu_hungarian"
+   }
+  }
+ },
+ {
+  "streams": 32,
+  "gpus": [
+   0,
+   1
+  ],
+  "workers": 2,
+  "frames": 38400,
+  "wall_s": 6.676529937889427,
+  "fps_total": 5751.490723059491,
+  "fps_per_stream": 179.7340850956091,
+  "per_gpu": {
+   "1": {
+    "gpu": 1,
+    "frames": 19200,
+    "wall": 6.635080327047035,
+    "timing": {
+     "decode": 1.5672924218233675,
+     "preprocess": 0.3778864440973848,
+     "detect": 4.465271566994488,
+     "embed": 2.134850683854893,
+     "track": 5.621149013284594
+    },
+    "tracker": {
+     "gpu_pre": 1.3835691523030411,
+     "match": 1.6288861426711052,
+     "gpu_post": 1.9278488942980774,
+     "host": 5.576272887876257,
+     "sync_wait": 3.6032292179297656
+    },
+    "streams": 16,
+    "ids": [
+     54,
+     2,
+     57,
+     39,
+     62,
+     54,
+     2,
+     57,
+     39,
+     62,
+     54,
+     2,
+     57,
+     39,
+     62,
+     54
+    ]
+   },
+   "0": {
+    "gpu": 0,
+    "frames": 19200,
+    "wall": 6.676529937889427,
+    "timing": {
+     "decode": 1.6174991694279015,
+     "preprocess": 0.3953541798982769,
+     "detect": 4.376302298391238,
+     "embed": 2.2565590641461313,
+     "track": 5.655001193052158
+    },
+    "tracker": {
+     "gpu_pre": 1.3662925102710735,
+     "match": 1.6394898599237238,
+     "gpu_post": 1.9506130267679684,
+     "host": 5.603151194984093,
+     "sync_wait": 3.5569894320797175
+    },
+    "streams": 16,
+    "ids": [
+     57,
+     39,
+     62,
+     54,
+     2,
+     57,
+     39,
+     62,
+     54,
+     2,
+     57,
+     39,
+     62,
+     54,
+     2,
+     57
+    ]
+   }
+  },
+  "nvml": [
+   {
+    "util_mean": 89.62162162162163,
+    "util_max": 100,
+    "nvdec_mean": 14.972972972972974,
+    "mem_max_gb": 10.31396484375,
+    "power_mean_w": 438.0032837837838
+   },
+   {
+    "util_mean": 88.8108108108108,
+    "util_max": 100,
+    "nvdec_mean": 15.0,
+    "mem_max_gb": 10.13623046875,
+    "power_mean_w": 430.1816216216216
+   }
+  ],
+  "outer_wall_s": 7.344471454620361,
+  "fps_runs": [
+   5743.6,
+   5751.5,
+   5757.9
+  ],
+  "tag": "dedup_gpu_hungarian",
+  "cfg": {
+   "engine": "models/yolo26m_384x640_b64_e2e_fp16.engine",
+   "chunk": 8,
+   "max_frames": 1200,
+   "use_reid": true,
+   "overlap": true,
+   "profile": false,
+   "classes": [
+    0,
+    1,
+    2,
+    3,
+    5,
+    7,
+    14,
+    15,
+    16
+   ],
+   "tracker": {
+    "assign": "gpu_hungarian"
+   }
+  }
+ }
+]
