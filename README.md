@@ -39,8 +39,9 @@ streams:
   some frames. `detector.duplicate_of_better` now drops the lower-score box of such a pair (any class).
   Frames where two tracks overlap with IoU > 0.8: 244 before, 25 after (`results/real_dedup`); the
   synthetic occlusion table is unchanged for the full tracker. The real-clip and throughput tables below
-  are from runs before this change; a re-run at 16 streams gives 5,275 fps (before: 5,272,
-  `results/bench/bench_dedup.json`).
+  are from runs after this change (`results/real_dedup`, `results/real_noreid_dedup`,
+  `results/bench/bench_dedup_*.json`). Before it: 603 / 833 ids (full / no re-ID), 510 / 237
+  re-appearances after a gap ≥ 1 s, 5,272 fps at 16 streams and 5,664 fps at 32.
 * **Assignment**: all cost matrices are computed on the GPU, and by default the whole matching cascade
   runs there too, using a **batched exact GPU Hungarian solver** (see next section). The previous CPU
   cascade with `lap.lapjv` is kept as the reference (`TrackerConfig(assign="lapjv")`, `--assign lapjv`).
@@ -253,19 +254,19 @@ Overlays with ids and trails: `results/real/*_tracks.mp4` and `results/demo/` (n
 
 | clip | licence | frames | ids (full) | ids (no re-ID) | ids ≥1 s (full / no re-ID) | fragmentations (full / no re-ID) | re-appear after ≥1 s gap (full / no re-ID) | max gap bridged (frames) |
 |---|---|---|---|---|---|---|---|---|
-| Calle_preciados.webm | CC BY-SA 3.0 | 456 | 37 | 39 | 20 / 36 | 145 / 69 | 24 / 22 | 138 |
-| Inbound_B_Branch_train__March_2021.webm | CC BY 2.0 | 2100 | 107 | 139 | 50 / 66 | 441 / 251 | 81 / 49 | 215 |
-| Lisboa_Carris__40267618395.webm | CC BY 2.0 | 225 | 19 | 20 | 11 / 12 | 35 / 22 | 2 / 2 | 104 |
-| London_United_LTZ1130_passing_House_of_Commons_i | CC BY 3.0 | 116 | 23 | 30 | 6 / 5 | 37 / 8 | 5 / 1 | 87 |
-| MD_355_and_MD_124_Gaithersburg_MD_2022_07_30_11_ | CC BY 4.0 | 1974 | 85 | 126 | 42 / 103 | 734 / 363 | 137 / 58 | 238 |
-| Roncesvalles_Ave_crossing_at_Galley_Ave__PXO_Typ | CC BY-SA 4.0 | 390 | 13 | 14 | 11 / 12 | 18 / 17 | 2 / 2 | 61 |
-| Soundscapes_of_Norrk_ping__1____Skvallertorget.w | CC BY 3.0 | 1702 | 84 | 107 | 43 / 55 | 338 / 170 | 53 / 18 | 237 |
-| Soundscapes_of_Norrk_ping__4____Train_station.we | CC BY 3.0 | 1994 | 59 | 87 | 32 / 50 | 291 / 145 | 47 / 18 | 235 |
-| Starling_bathing_one_sparrow_eating_two_doves_wa | CC BY 3.0 | 10540 | 27 | 39 | 14 / 18 | 224 / 148 | 43 / 22 | 434 |
-| Strassenbahn_Gmunden_in_der_Alois_Kaltenbruner_S | CC BY 3.0 | 3521 | 53 | 84 | 18 / 21 | 257 / 166 | 28 / 11 | 214 |
-| Traffic_on_Slovenska_street.webm | CC BY 3.0 | 1353 | 74 | 116 | 43 / 75 | 335 / 117 | 76 / 23 | 194 |
-| Traffic_on_Slovenska_street_2.webm | CC BY 3.0 | 466 | 22 | 32 | 15 / 17 | 79 / 55 | 12 / 11 | 77 |
-| **total** | | 24837 | **603** | 833 | | | 510 / 237 | |
+| Calle_preciados.webm | CC BY-SA 3.0 | 456 | 37 | 39 | 22 / 36 | 177 / 69 | 23 / 22 | 102 |
+| Inbound_B_Branch_train__March_2021.webm | CC BY 2.0 | 2100 | 105 | 138 | 46 / 66 | 474 / 245 | 81 / 46 | 209 |
+| Lisboa_Carris__40267618395.webm | CC BY 2.0 | 225 | 18 | 20 | 12 / 12 | 37 / 23 | 3 / 2 | 158 |
+| London_United_LTZ1130_passing_House_of_Commons_i | CC BY 3.0 | 116 | 22 | 30 | 6 / 5 | 43 / 8 | 5 / 1 | 86 |
+| MD_355_and_MD_124_Gaithersburg_MD_2022_07_30_11_ | CC BY 4.0 | 1974 | 89 | 124 | 44 / 102 | 619 / 341 | 113 / 39 | 238 |
+| Roncesvalles_Ave_crossing_at_Galley_Ave__PXO_Typ | CC BY-SA 4.0 | 390 | 13 | 14 | 11 / 12 | 17 / 16 | 1 / 2 | 61 |
+| Soundscapes_of_Norrk_ping__1____Skvallertorget.w | CC BY 3.0 | 1702 | 78 | 104 | 40 / 55 | 327 / 166 | 47 / 18 | 214 |
+| Soundscapes_of_Norrk_ping__4____Train_station.we | CC BY 3.0 | 1994 | 56 | 86 | 31 / 50 | 325 / 124 | 51 / 17 | 232 |
+| Starling_bathing_one_sparrow_eating_two_doves_wa | CC BY 3.0 | 10540 | 24 | 37 | 13 / 17 | 217 / 155 | 41 / 21 | 441 |
+| Strassenbahn_Gmunden_in_der_Alois_Kaltenbruner_S | CC BY 3.0 | 3521 | 55 | 84 | 18 / 23 | 261 / 161 | 22 / 11 | 174 |
+| Traffic_on_Slovenska_street.webm | CC BY 3.0 | 1353 | 71 | 113 | 44 / 74 | 327 / 110 | 59 / 21 | 198 |
+| Traffic_on_Slovenska_street_2.webm | CC BY 3.0 | 466 | 22 | 32 | 15 / 17 | 78 / 54 | 12 / 10 | 77 |
+| **total** | | 24837 | **590** | 821 | | | 458 / 210 | |
 
 **GPU Hungarian vs lapjv on real data.** I recorded the tracker inputs of 300 frames × 12 clips once and
 replayed the identical inputs through both trackers (`scratch/real_replay.py`,
@@ -276,12 +277,12 @@ totals common). Track outcomes over the replay: 227 unique ids for both, ids dif
 stream-frames, and one extra S4 re-ID match (176 vs 175). A "strict" variant that leaves pairs with
 `c == cost_limit` unmatched is much further from lapjv (154 stream-frames with different ids), so
 lapjv evidently matches at equality, as the kernel does. Full runs (`scripts/track.py`, all frames,
-new code): lapjv 619 / 601 ids in two runs (509 / 504 re-acquisitions ≥1 s), gpu_hungarian 591 / 595
+before the duplicate fix): lapjv 619 / 601 ids in two runs (509 / 504 re-acquisitions ≥1 s), gpu_hungarian 591 / 595
 ids (520 / 508). The spread between runs of the *same* solver is as large as the difference between
 solvers.
 
-Tracker counters for the full run: 3,291 ORU re-updates, 1,217 appearance re-IDs (S4), 729 OCR
-matches, 175 young-track id recoveries, 0 dropped detections, 0 slot overflows.
+Tracker counters for the full run: 3,160 ORU re-updates, 1,209 appearance re-IDs (S4), 701 OCR
+matches, 184 young-track id recoveries, 0 dropped detections, 0 slot overflows.
 
 ### Throughput (end-to-end: NVDEC → TRT → re-ID → tracker, no overlay)
 `scripts/bench.py`: the 5 longest clips repeated round-robin, 1,200 frames per stream, one worker
@@ -289,7 +290,7 @@ process per GPU (streams split across GPU 0/1). NVML is sampled every 100 ms dur
 columns are per-worker sums of wall time. Reader (decode/letterbox), detector (TRT/embed) and tracker
 threads overlap, so the columns add up to more than the wall time. Same code for both rows, only
 `--assign` differs. Each setting ran 3 times; the table shows the median-FPS run (all three in
-`fps_runs` of `bench_audit_*.json`; run-to-run spread ≤ 6%).
+`fps_runs` of `bench_dedup_*.json`; run-to-run spread ≤ 5%).
 
 **Tracker split.** For `gpu_hungarian` the three numbers are **GPU time** between CUDA events around the
 three graphs (pre / match / post). They include time the tiny tracker kernels spend waiting for SMs
@@ -300,27 +301,27 @@ host wall time (graph A + sync / CPU cascade / graph B + sync).
 
 | solver | streams | GPUs | frames | wall s | FPS total | FPS/stream | GPU util % (mean per GPU) | NVDEC % | decode s | letterbox s | detect s | embed s | track s | tracker pre / match / post s |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| gpu_hungarian | 1 | 1 | 1200 | 1.0 | 1236 | 1236 | 53 | 5 | 0.07 | 0.03 | 0.36 | 0.58 | 0.61 | 0.09 / 0.19 / 0.20 |
-| gpu_hungarian | 4 | 2 | 4800 | 1.3 | 3687 | 922 | 71 / 62 | 9 / 9 | 0.12 | 0.06 | 0.54 | 0.73 | 0.97 | 0.19 / 0.28 / 0.29 |
-| gpu_hungarian | 8 | 2 | 9600 | 2.1 | 4582 | 573 | 75 / 76 | 12 / 12 | 0.32 | 0.20 | 1.08 | 0.99 | 1.79 | 0.47 / 0.47 / 0.46 |
-| gpu_hungarian | 16 | 2 | 19200 | 3.6 | 5272 | 329 | 85 / 82 | 14 / 14 | 0.99 | 0.47 | 2.30 | 1.31 | 3.43 | 0.63 / 1.11 / 1.16 |
-| gpu_hungarian | 32 | 2 | 38400 | 6.8 | 5664 | 177 | 91 / 89 | 15 / 15 | 1.66 | 0.39 | 4.39 | 2.21 | 5.66 | 1.37 / 1.64 / 1.92 |
+| gpu_hungarian | 1 | 1 | 1200 | 1.0 | 1242 | 1242 | 55 | 5 | 0.09 | 0.04 | 0.38 | 0.55 | 0.61 | 0.09 / 0.18 / 0.20 |
+| gpu_hungarian | 4 | 2 | 4800 | 1.3 | 3700 | 925 | 68 / 63 | 9 / 9 | 0.12 | 0.06 | 0.55 | 0.72 | 0.97 | 0.19 / 0.28 / 0.29 |
+| gpu_hungarian | 8 | 2 | 9600 | 2.1 | 4588 | 574 | 74 / 76 | 12 / 12 | 0.32 | 0.19 | 1.08 | 0.98 | 1.78 | 0.46 / 0.48 / 0.47 |
+| gpu_hungarian | 16 | 2 | 19200 | 3.6 | 5271 | 329 | 87 / 84 | 15 / 14 | 0.84 | 0.48 | 2.34 | 1.24 | 3.44 | 0.62 / 1.08 / 1.17 |
+| gpu_hungarian | 32 | 2 | 38400 | 6.7 | 5751 | 180 | 90 / 89 | 15 / 15 | 1.59 | 0.39 | 4.42 | 2.20 | 5.64 | 1.37 / 1.63 / 1.94 |
 
 **Reference, `--assign lapjv`** (same pipeline, CPU cascade):
 
 | solver | streams | GPUs | frames | wall s | FPS total | FPS/stream | GPU util % (mean per GPU) | NVDEC % | decode s | letterbox s | detect s | embed s | track s | tracker pre / match / post s |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| lapjv | 1 | 1 | 1200 | 1.4 | 868 | 868 | 40 | 4 | 0.09 | 0.05 | 0.32 | 0.86 | 1.28 | 0.35 / 0.68 / 0.16 |
-| lapjv | 4 | 2 | 4800 | 2.0 | 2437 | 609 | 47 / 47 | 5 / 7 | 0.12 | 0.07 | 0.46 | 1.07 | 1.70 | 0.44 / 0.92 / 0.22 |
-| lapjv | 8 | 2 | 9600 | 3.4 | 2837 | 355 | 51 / 50 | 7 / 7 | 0.22 | 0.13 | 0.35 | 1.91 | 3.09 | 0.69 / 1.84 / 0.45 |
-| lapjv | 16 | 2 | 19200 | 6.0 | 3200 | 200 | 57 / 55 | 8 / 8 | 0.45 | 0.27 | 0.40 | 3.39 | 5.72 | 1.15 / 3.56 / 0.89 |
-| lapjv | 32 | 2 | 38400 | 10.1 | 3798 | 119 | 66 / 66 | 9 / 9 | 1.10 | 0.49 | 0.77 | 5.98 | 9.65 | 1.43 / 6.73 / 1.36 |
+| lapjv | 1 | 1 | 1200 | 1.4 | 870 | 870 | 39 | 3 | 0.06 | 0.03 | 0.39 | 0.78 | 1.30 | 0.36 / 0.69 / 0.15 |
+| lapjv | 4 | 2 | 4800 | 2.0 | 2341 | 585 | 44 / 40 | 5 / 6 | 0.12 | 0.07 | 0.51 | 1.02 | 1.75 | 0.45 / 0.96 / 0.22 |
+| lapjv | 8 | 2 | 9600 | 3.4 | 2817 | 352 | 53 / 51 | 7 / 7 | 0.34 | 0.18 | 0.36 | 1.90 | 3.20 | 0.73 / 1.90 / 0.46 |
+| lapjv | 16 | 2 | 19200 | 5.9 | 3257 | 204 | 57 / 59 | 8 / 7 | 0.48 | 0.26 | 0.42 | 3.37 | 5.74 | 1.15 / 3.58 / 0.89 |
+| lapjv | 32 | 2 | 38400 | 10.0 | 3853 | 120 | 66 / 67 | 9 / 9 | 1.02 | 0.50 | 0.82 | 5.94 | 9.73 | 1.45 / 6.79 / 1.35 |
 
 | streams | 1 | 4 | 8 | 16 | 32 |
 |---|---|---|---|---|---|
-| FPS gpu_hungarian | 1,236 | 3,687 | 4,582 | 5,272 | 5,664 |
-| FPS lapjv | 868 | 2,437 | 2,837 | 3,200 | 3,798 |
-| speed-up | 1.42× | 1.51× | 1.62× | 1.65× | 1.49× |
+| FPS gpu_hungarian | 1,242 | 3,700 | 4,588 | 5,271 | 5,751 |
+| FPS lapjv | 870 | 2,341 | 2,817 | 3,257 | 3,853 |
+| speed-up | 1.43× | 1.58× | 1.63× | 1.62× | 1.49× |
 | previous README (lapjv, single producer thread) | 845 | 2,268 | 2,669 | 3,015 | 3,519 |
 
 The tracker alone (`scratch/prof_trk.py`, 8 streams, synthetic detections with clutter, compiled + CUDA
@@ -358,7 +359,7 @@ Earlier two-workers-per-GPU runs (`--wpg 2`, lapjv, before this change): 3,378 f
 8. **Where it stands now.** At 16 streams `track` (3.44 s) ≈ wall (3.6 s) again, but the tracker
    segments are GPU time inflated by contention: the same step takes 0.4 ms alone and ~2.4 ms while
    TensorRT saturates the SMs. NVML util is 84–92%. TRT alone runs at ~3,300 img/s per GPU (6,600 fps
-   on 2 GPUs). We reach 80% (16 streams) to 86% (32) of that, with re-ID and tracking sharing the same
+   on 2 GPUs). We reach 80% (16 streams) to 87% (32) of that, with re-ID and tracking sharing the same
    GPU. Remaining headroom is small and would need fewer, larger tracker kernels (e.g. a fused
    CUDA cascade kernel) or running the tracker on a different GPU/MPS partition than TRT.
 

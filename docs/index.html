@@ -149,13 +149,13 @@ html { scroll-behavior: smooth; }
   <p class="eyebrow">Technical manual</p>
   <h1>yolo-kalman: GPU multi-object tracker</h1>
   <p class="lede">The tracker finds objects in video and gives each object a track id. The id stays the same when the object goes fully behind an obstacle and comes back. All steps run on the GPU.</p>
-  <p class="meta">Code state of 2026-11-27, after the audit fixes. Test host: 2 × NVIDIA RTX PRO 6000 Blackwell (96 GB), CUDA 13.2 driver.</p>
+  <p class="meta">Code state of 2026-11-27, after the audit fixes and the duplicate-detection fix. Test host: 2 × NVIDIA RTX PRO 6000 Blackwell (96 GB), CUDA 13.2 driver.</p>
   <div class="facts" role="list">
     <div class="fact" role="listitem"><b>13 / 13</b><span>full occlusions with the same id (synthetic clips, gaps up to 157 frames)</span></div>
     <div class="fact" role="listitem"><b>0</b><span>ID switches on the synthetic clips</span></div>
-    <div class="fact" role="listitem"><b>5,664 fps</b><span>end to end, 32 streams, 2 GPUs (median of 3 runs)</span></div>
+    <div class="fact" role="listitem"><b>5,751 fps</b><span>end to end, 32 streams, 2 GPUs (median of 3 runs)</span></div>
     <div class="fact" role="listitem"><b>0.40 ms</b><span>one tracker step, 8 streams, tracker alone</span></div>
-    <div class="fact" role="listitem"><b>23 / 23</b><span>tests pass with <code>REQUIRE_E2E=1</code></span></div>
+    <div class="fact" role="listitem"><b>25 / 25</b><span>tests pass with <code>REQUIRE_E2E=1</code></span></div>
   </div>
 </header>
 
@@ -259,7 +259,7 @@ html { scroll-behavior: smooth; }
 <tbody>
 <tr><td>Decode</td><td>Decodes frames to RGB in GPU memory.</td><td><code>decode.NvDecSource</code>: PyNvVideoCodec 2.2.4 <code>ThreadedDecoder</code>, DLPack to torch. OpenCV CPU decode is the fallback.</td></tr>
 <tr><td>Letterbox</td><td>Scales each frame to fit 384×640 and fills the border with grey (114/255).</td><td><code>preprocess.letterbox_into</code>, bilinear, fp16.</td></tr>
-<tr><td>Detect</td><td>Finds objects. The NMS-free head gives up to 150 boxes per frame with no host sync.</td><td><code>detector.TRTYolo</code>, engine <code>yolo26m_384x640_b64_e2e_fp16.engine</code>, dynamic batch up to 64.</td></tr>
+<tr><td>Detect</td><td>Finds objects. The NMS-free head gives up to 150 boxes per frame with no host sync. Near-duplicate boxes (IoU &gt; 0.8, any class) are then dropped, see 3.2.</td><td><code>detector.TRTYolo</code>, engine <code>yolo26m_384x640_b64_e2e_fp16.engine</code>, dynamic batch up to 64.</td></tr>
 <tr><td>Un-letterbox</td><td>Maps boxes back to source pixels and clips them to the image.</td><td>Vectorised in <code>pipeline._detect_embed</code>. Constants are built once.</td></tr>
 <tr><td>Embed</td><td>Crops each detection with score ≥ 0.5 and makes a 512-value embedding.</td><td><code>reid.AppearanceEncoder</code>: RoI-align 128×64 crops, ResNet-18 (ImageNet), fp16, L2-normalised. One call for all streams.</td></tr>
 <tr><td>Track</td><td>Matches detections to tracks and updates the tracks.</td><td><code>tracker.MultiStreamTracker</code>: <code>submit()</code> per frame, <code>collect()</code> per chunk.</td></tr>
@@ -267,6 +267,16 @@ html { scroll-behavior: smooth; }
 <p>The engine alone processes about 3,300 images per second on one GPU at batch 32–64. NVDEC decodes about 5,000 fps for one 480p stream and about 20,000 fps for 16 decoders.</p>
 
 <!-- ======================================================================= -->
+<h3><span class="num">3.2</span>Duplicate detections</h3>
+<p>The detector sometimes gives one object two times: a second box, or a second class label such as car and truck. The 12 real clips have 2,794 such pairs of boxes with IoU &gt; 0.8 in 10,560 frames (<code>scratch/dup_probe.py</code>). Each copy started its own track, so one object had two ids for some frames.</p>
+<ul>
+  <li><code>detector.duplicate_of_better</code> drops the lower-score box of each pair with IoU &gt; 0.8. The class is not used.</li>
+  <li>The function is one pass on the score-sorted, padded output. It is shape-static and has no host sync.</li>
+  <li>Both heads use it: <code>postprocess_e2e</code> and <code>postprocess_raw</code>. The NMS of the raw head works per class, so it keeps a duplicate with a different class.</li>
+  <li>A second object that is half hidden by the first has a low IoU and stays.</li>
+</ul>
+<p>Frames where two tracks overlap with IoU &gt; 0.8: 244 before the change, 25 after (<code>results/real_dedup</code>). The synthetic occlusion table is the same for the full tracker. <code>tests/test_detector.py</code> tests the function.</p>
+
 <h2 id="tracker"><span class="num">4</span>Tracker step</h2>
 <p>One tracker step processes one frame of every stream. A step is three CUDA graphs. The step has no host sync.</p>
 <figure>
@@ -739,16 +749,17 @@ for r in pipe.run():                      # one StreamResult per stream
 <div class="tbl"><table>
 <thead><tr><th>Measure</th><th class="n">full</th><th class="n">no re-ID</th></tr></thead>
 <tbody>
-<tr><td>Unique ids, all 12 clips</td><td class="n">603</td><td class="n">833</td></tr>
-<tr><td>Objects seen again under their old id after a gap ≥ 1 s</td><td class="n">510</td><td class="n">237</td></tr>
-<tr><td>ORU re-updates / S4 re-IDs / OCR matches / id recoveries</td><td class="n">3,291 / 1,217 / 729 / 175</td><td class="n">–</td></tr>
+<tr><td>Unique ids, all 12 clips</td><td class="n">590</td><td class="n">821</td></tr>
+<tr><td>Objects seen again under their old id after a gap ≥ 1 s</td><td class="n">458</td><td class="n">210</td></tr>
+<tr><td>ORU re-updates / S4 re-IDs / OCR matches / id recoveries</td><td class="n">3,160 / 1,209 / 701 / 184</td><td class="n">–</td></tr>
 <tr><td>Dropped detections / slot overflows</td><td class="n">0 / 0</td><td class="n">–</td></tr>
 </tbody></table></div>
 <div class="caution"><b>Caution</b>These clips have no ground truth. Fewer ids can also come from wrong merges. The real-clip numbers show the behaviour, not the accuracy.</div>
-<p>Two full runs with the same solver give 601 and 619 ids. The pipeline is not bit-identical from run to run, because the detector and embedding numerics change slightly. Solver comparisons on real data therefore use recorded inputs.</p>
+<p>These runs include the duplicate-detection change (3.2). Before the change the full tracker gave 603 ids and 510 objects seen again, and no re-ID gave 833 and 237.</p>
+<p>Before the change, two full runs with the same solver gave 601 and 619 ids. The pipeline is not bit-identical from run to run, because the detector and embedding numerics change slightly. Solver comparisons on real data therefore use recorded inputs.</p>
 
 <h3><span class="num">11.3</span>Throughput</h3>
-<p>End to end: NVDEC, TensorRT, re-ID and tracker, with no overlay. The 5 longest clips repeat in turn, 1,200 frames per stream. Streams are split over GPU 0 and GPU 1, one worker process per GPU. Each value is the median of 3 runs. The spread between runs is up to 6 %.</p>
+<p>End to end: NVDEC, TensorRT, re-ID and tracker, with no overlay. The 5 longest clips repeat in turn, 1,200 frames per stream. Streams are split over GPU 0 and GPU 1, one worker process per GPU. Each value is the median of 3 runs. The spread between runs is up to 5 %.</p>
 <figure class="chart">
 <div class="legend"><span><i style="background:var(--s1)"></i>GPU Hungarian (default)</span><span><i style="background:var(--s2)"></i>lapjv (CPU cascade)</span></div>
 <div class="dia"><svg viewBox="0 0 640 300" role="img" aria-label="Grouped bars of total frames per second for 1, 4, 8, 16 and 32 streams; GPU Hungarian is higher at every stream count.">
@@ -763,46 +774,46 @@ for r in pipe.run():                      # one StreamResult per stream
 <line x1="60" x2="626" y1="24.0" y2="24.0" class="grid"/>
 <text x="52" y="28.0" text-anchor="end" class="t-sm">6,000</text>
 <text x="52" y="14" text-anchor="end" class="t-sm">fps</text>
-<path class="bar1" d="M85.6,256 V212.2 Q85.6,208.2 89.6,208.2 H111.6 Q115.6,208.2 115.6,212.2 V256 Z"><title>1 streams, GPU Hungarian: 1,236 fps</title></path>
-<text x="100.6" y="202.2" text-anchor="middle" class="t-sm">1,236</text>
-<path class="bar2" d="M117.6,256 V226.4 Q117.6,222.4 121.6,222.4 H143.6 Q147.6,222.4 147.6,226.4 V256 Z"><title>1 streams, lapjv: 868 fps</title></path>
-<text x="132.6" y="216.4" text-anchor="middle" class="t-sm">868</text>
+<path class="bar1" d="M85.6,256 V212.0 Q85.6,208.0 89.6,208.0 H111.6 Q115.6,208.0 115.6,212.0 V256 Z"><title>1 streams, GPU Hungarian: 1,242 fps</title></path>
+<text x="100.6" y="202.0" text-anchor="middle" class="t-sm">1,242</text>
+<path class="bar2" d="M117.6,256 V226.4 Q117.6,222.4 121.6,222.4 H143.6 Q147.6,222.4 147.6,226.4 V256 Z"><title>1 streams, lapjv: 870 fps</title></path>
+<text x="132.6" y="216.4" text-anchor="middle" class="t-sm">870</text>
 <text x="116.6" y="274" text-anchor="middle">1</text>
-<path class="bar1" d="M198.8,256 V117.4 Q198.8,113.4 202.8,113.4 H224.8 Q228.8,113.4 228.8,117.4 V256 Z"><title>4 streams, GPU Hungarian: 3,687 fps</title></path>
-<text x="213.8" y="107.4" text-anchor="middle" class="t-sm">3,687</text>
-<path class="bar2" d="M230.8,256 V165.8 Q230.8,161.8 234.8,161.8 H256.8 Q260.8,161.8 260.8,165.8 V256 Z"><title>4 streams, lapjv: 2,437 fps</title></path>
-<text x="245.8" y="155.8" text-anchor="middle" class="t-sm">2,437</text>
+<path class="bar1" d="M198.8,256 V116.9 Q198.8,112.9 202.8,112.9 H224.8 Q228.8,112.9 228.8,116.9 V256 Z"><title>4 streams, GPU Hungarian: 3,700 fps</title></path>
+<text x="213.8" y="106.9" text-anchor="middle" class="t-sm">3,700</text>
+<path class="bar2" d="M230.8,256 V169.5 Q230.8,165.5 234.8,165.5 H256.8 Q260.8,165.5 260.8,169.5 V256 Z"><title>4 streams, lapjv: 2,341 fps</title></path>
+<text x="245.8" y="159.5" text-anchor="middle" class="t-sm">2,341</text>
 <text x="229.8" y="274" text-anchor="middle">4</text>
-<path class="bar1" d="M312.0,256 V82.8 Q312.0,78.8 316.0,78.8 H338.0 Q342.0,78.8 342.0,82.8 V256 Z"><title>8 streams, GPU Hungarian: 4,582 fps</title></path>
-<text x="327.0" y="72.8" text-anchor="middle" class="t-sm">4,582</text>
-<path class="bar2" d="M344.0,256 V150.3 Q344.0,146.3 348.0,146.3 H370.0 Q374.0,146.3 374.0,150.3 V256 Z"><title>8 streams, lapjv: 2,837 fps</title></path>
-<text x="359.0" y="140.3" text-anchor="middle" class="t-sm">2,837</text>
+<path class="bar1" d="M312.0,256 V82.6 Q312.0,78.6 316.0,78.6 H338.0 Q342.0,78.6 342.0,82.6 V256 Z"><title>8 streams, GPU Hungarian: 4,588 fps</title></path>
+<text x="327.0" y="72.6" text-anchor="middle" class="t-sm">4,588</text>
+<path class="bar2" d="M344.0,256 V151.1 Q344.0,147.1 348.0,147.1 H370.0 Q374.0,147.1 374.0,151.1 V256 Z"><title>8 streams, lapjv: 2,817 fps</title></path>
+<text x="359.0" y="141.1" text-anchor="middle" class="t-sm">2,817</text>
 <text x="343.0" y="274" text-anchor="middle">8</text>
-<path class="bar1" d="M425.2,256 V56.2 Q425.2,52.2 429.2,52.2 H451.2 Q455.2,52.2 455.2,56.2 V256 Z"><title>16 streams, GPU Hungarian: 5,272 fps</title></path>
-<text x="440.2" y="46.2" text-anchor="middle" class="t-sm">5,272</text>
-<path class="bar2" d="M457.2,256 V136.3 Q457.2,132.3 461.2,132.3 H483.2 Q487.2,132.3 487.2,136.3 V256 Z"><title>16 streams, lapjv: 3,200 fps</title></path>
-<text x="472.2" y="126.3" text-anchor="middle" class="t-sm">3,200</text>
+<path class="bar1" d="M425.2,256 V56.2 Q425.2,52.2 429.2,52.2 H451.2 Q455.2,52.2 455.2,56.2 V256 Z"><title>16 streams, GPU Hungarian: 5,271 fps</title></path>
+<text x="440.2" y="46.2" text-anchor="middle" class="t-sm">5,271</text>
+<path class="bar2" d="M457.2,256 V134.1 Q457.2,130.1 461.2,130.1 H483.2 Q487.2,130.1 487.2,134.1 V256 Z"><title>16 streams, lapjv: 3,257 fps</title></path>
+<text x="472.2" y="124.1" text-anchor="middle" class="t-sm">3,257</text>
 <text x="456.2" y="274" text-anchor="middle">16</text>
-<path class="bar1" d="M538.4,256 V41.0 Q538.4,37.0 542.4,37.0 H564.4 Q568.4,37.0 568.4,41.0 V256 Z"><title>32 streams, GPU Hungarian: 5,664 fps</title></path>
-<text x="553.4" y="31.0" text-anchor="middle" class="t-sm">5,664</text>
-<path class="bar2" d="M570.4,256 V113.2 Q570.4,109.2 574.4,109.2 H596.4 Q600.4,109.2 600.4,113.2 V256 Z"><title>32 streams, lapjv: 3,798 fps</title></path>
-<text x="585.4" y="103.2" text-anchor="middle" class="t-sm">3,798</text>
+<path class="bar1" d="M538.4,256 V37.6 Q538.4,33.6 542.4,33.6 H564.4 Q568.4,33.6 568.4,37.6 V256 Z"><title>32 streams, GPU Hungarian: 5,751 fps</title></path>
+<text x="553.4" y="27.6" text-anchor="middle" class="t-sm">5,751</text>
+<path class="bar2" d="M570.4,256 V111.0 Q570.4,107.0 574.4,107.0 H596.4 Q600.4,107.0 600.4,111.0 V256 Z"><title>32 streams, lapjv: 3,853 fps</title></path>
+<text x="585.4" y="101.0" text-anchor="middle" class="t-sm">3,853</text>
 <text x="569.4" y="274" text-anchor="middle">32</text>
 <line x1="60" x2="626" y1="256" y2="256" class="ln"/>
 <text x="343.0" y="294" text-anchor="middle" class="t-sm">parallel streams (2 GPUs; 1 GPU for 1 stream)</text>
 </svg></div>
-<figcaption><b>Figure 10. Frames per second, all streams together.</b> The GPU Hungarian cascade is 1.42× to 1.65× faster. Hover a bar to see its value. The table below has all values.</figcaption>
+<figcaption><b>Figure 10. Frames per second, all streams together.</b> The GPU Hungarian cascade is 1.43× to 1.63× faster. Hover a bar to see its value. The table below has all values.</figcaption>
 </figure>
 <div class="tbl"><table>
 <thead><tr><th class="n">streams</th><th class="n">GPU Hungarian fps</th><th class="n">lapjv fps</th><th class="n">speed-up</th><th class="n">GPU utilisation (Hungarian)</th><th class="n">tracker pre / match / post s (Hungarian, GPU time)</th></tr></thead>
-<tbody><tr><td class="n">1</td><td class="n">1,236</td><td class="n">868</td><td class="n">1.42×</td><td class="n">53 %</td><td class="n">0.09 / 0.19 / 0.20</td></tr>
-<tr><td class="n">4</td><td class="n">3,687</td><td class="n">2,437</td><td class="n">1.51×</td><td class="n">71 % / 62 %</td><td class="n">0.19 / 0.28 / 0.29</td></tr>
-<tr><td class="n">8</td><td class="n">4,582</td><td class="n">2,837</td><td class="n">1.62×</td><td class="n">75 % / 76 %</td><td class="n">0.47 / 0.47 / 0.46</td></tr>
-<tr><td class="n">16</td><td class="n">5,272</td><td class="n">3,200</td><td class="n">1.65×</td><td class="n">85 % / 82 %</td><td class="n">0.63 / 1.11 / 1.16</td></tr>
-<tr><td class="n">32</td><td class="n">5,664</td><td class="n">3,798</td><td class="n">1.49×</td><td class="n">91 % / 89 %</td><td class="n">1.37 / 1.64 / 1.92</td></tr></tbody></table></div>
+<tbody><tr><td class="n">1</td><td class="n">1,242</td><td class="n">870</td><td class="n">1.43×</td><td class="n">55 %</td><td class="n">0.09 / 0.18 / 0.20</td></tr>
+<tr><td class="n">4</td><td class="n">3,700</td><td class="n">2,341</td><td class="n">1.58×</td><td class="n">68 % / 63 %</td><td class="n">0.19 / 0.28 / 0.29</td></tr>
+<tr><td class="n">8</td><td class="n">4,588</td><td class="n">2,817</td><td class="n">1.63×</td><td class="n">74 % / 76 %</td><td class="n">0.46 / 0.48 / 0.47</td></tr>
+<tr><td class="n">16</td><td class="n">5,271</td><td class="n">3,257</td><td class="n">1.62×</td><td class="n">87 % / 84 %</td><td class="n">0.62 / 1.08 / 1.17</td></tr>
+<tr><td class="n">32</td><td class="n">5,751</td><td class="n">3,853</td><td class="n">1.49×</td><td class="n">90 % / 89 %</td><td class="n">1.37 / 1.63 / 1.94</td></tr></tbody></table></div>
 <ul>
   <li>The tracker alone (8 streams, synthetic detections, compiled with CUDA graphs) takes <b>0.40 ms per step</b> with the GPU cascade and 2.09 ms with lapjv. GPU split: 0.07 ms pre, 0.11 ms match (6 solver launches, about 45 µs), 0.12 ms post.</li>
-  <li>TensorRT alone reaches about 6,600 fps on 2 GPUs. The full pipeline reaches 80 % (16 streams) to 86 % (32 streams) of that.</li>
+  <li>TensorRT alone reaches about 6,600 fps on 2 GPUs. The full pipeline reaches 80 % (16 streams) to 87 % (32 streams) of that.</li>
   <li>The tracker kernels compete with TensorRT for the GPU. One step takes 0.4 ms alone and about 2.4 ms under full load.</li>
 </ul>
 
@@ -817,6 +828,7 @@ for r in pipe.run():                      # one StreamResult per stream
 <tr><td>5</td><td>GPU Hungarian, cascade on the GPU, 1 sync per chunk.</td><td>4,655 fps (16 streams).</td></tr>
 <tr><td>6</td><td>Fusable element-wise Kalman code, faster solver kernel.</td><td>Tracker step 0.66 → 0.40 ms. 5,245 fps (32 streams).</td></tr>
 <tr><td>7</td><td>Producer split into reader and detector threads.</td><td>5,272 fps (16) / 5,664 fps (32), GPU utilisation 85–91 %.</td></tr>
+<tr><td>8</td><td>Duplicate detections dropped (3.2).</td><td>5,271 fps (16) / 5,751 fps (32), GPU utilisation 84–90 %.</td></tr>
 </tbody></table></div>
 
 <!-- ======================================================================= -->
@@ -842,6 +854,8 @@ for r in pipe.run():                      # one StreamResult per stream
   <li>No permissively licensed detector is built. The <code>Detector</code> protocol accepts one (YOLOX, RT-DETR, D-FINE).</li>
   <li>Real-clip quality is not verified, because the clips have no ground truth.</li>
   <li>ResNet-18 ImageNet features are not a trained re-ID model. Objects that look the same, for example cars of the same colour, can get the wrong id. The Mahalanobis gate and the class groups reduce this risk.</li>
+  <li>A LOST track can match the wrong object for a few frames. Example: in the README animation, car 11 is on a window of the van in frames 138 to 140.</li>
+  <li>25 frames with two overlapping tracks remain after the duplicate-detection change. Their cause is not examined.</li>
   <li>HOTA is a re-implementation, not TrackEval.</li>
   <li>Ids are unique per stream only.</li>
   <li>When several optimal assignments exist, the GPU solver can choose a different one than lapjv. The total cost is the same.</li>

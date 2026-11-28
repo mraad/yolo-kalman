@@ -1,0 +1,150 @@
+{
+ "Calle_preciados.webm": {
+  "frames": 456,
+  "unique_ids": 39,
+  "ids_ge_1s": 36,
+  "mean_track_len_frames": 132.3846153846154,
+  "fragmentations": 69,
+  "reappear_after_gap_ge_1s": 22,
+  "max_gap_bridged_frames": 182,
+  "mean_boxes_per_frame": 11.322368421052632
+ },
+ "Inbound_B_Branch_train__March_2021.webm": {
+  "frames": 2100,
+  "unique_ids": 138,
+  "ids_ge_1s": 66,
+  "mean_track_len_frames": 58.20289855072464,
+  "fragmentations": 245,
+  "reappear_after_gap_ge_1s": 46,
+  "max_gap_bridged_frames": 236,
+  "mean_boxes_per_frame": 3.8247619047619046
+ },
+ "Lisboa_Carris__40267618395.webm": {
+  "frames": 225,
+  "unique_ids": 20,
+  "ids_ge_1s": 12,
+  "mean_track_len_frames": 42.25,
+  "fragmentations": 23,
+  "reappear_after_gap_ge_1s": 2,
+  "max_gap_bridged_frames": 118,
+  "mean_boxes_per_frame": 3.7555555555555555
+ },
+ "London_United_LTZ1130_passing_House_of_Commons_in_May_2015.webm": {
+  "frames": 116,
+  "unique_ids": 30,
+  "ids_ge_1s": 5,
+  "mean_track_len_frames": 15.666666666666666,
+  "fragmentations": 8,
+  "reappear_after_gap_ge_1s": 1,
+  "max_gap_bridged_frames": 50,
+  "mean_boxes_per_frame": 4.051724137931035
+ },
+ "MD_355_and_MD_124_Gaithersburg_MD_2022_07_30_11_07_03_1.webm": {
+  "frames": 1974,
+  "unique_ids": 124,
+  "ids_ge_1s": 102,
+  "mean_track_len_frames": 125.59677419354838,
+  "fragmentations": 341,
+  "reappear_after_gap_ge_1s": 39,
+  "max_gap_bridged_frames": 228,
+  "mean_boxes_per_frame": 7.889564336372847
+ },
+ "Roncesvalles_Ave_crossing_at_Galley_Ave__PXO_Type_A_lights_f.webm": {
+  "frames": 390,
+  "unique_ids": 14,
+  "ids_ge_1s": 12,
+  "mean_track_len_frames": 213.07142857142858,
+  "fragmentations": 16,
+  "reappear_after_gap_ge_1s": 2,
+  "max_gap_bridged_frames": 61,
+  "mean_boxes_per_frame": 7.648717948717949
+ },
+ "Soundscapes_of_Norrk_ping__1____Skvallertorget.webm": {
+  "frames": 1702,
+  "unique_ids": 104,
+  "ids_ge_1s": 55,
+  "mean_track_len_frames": 61.04807692307692,
+  "fragmentations": 166,
+  "reappear_after_gap_ge_1s": 18,
+  "max_gap_bridged_frames": 237,
+  "mean_boxes_per_frame": 3.7303172737955346
+ },
+ "Soundscapes_of_Norrk_ping__4____Train_station.webm": {
+  "frames": 1994,
+  "unique_ids": 86,
+  "ids_ge_1s": 50,
+  "mean_track_len_frames": 61.151162790697676,
+  "fragmentations": 124,
+  "reappear_after_gap_ge_1s": 17,
+  "max_gap_bridged_frames": 133,
+  "mean_boxes_per_frame": 2.6374122367101305
+ },
+ "Starling_bathing_one_sparrow_eating_two_doves_walking_around.webm": {
+  "frames": 10540,
+  "unique_ids": 37,
+  "ids_ge_1s": 17,
+  "mean_track_len_frames": 221.35135135135135,
+  "fragmentations": 155,
+  "reappear_after_gap_ge_1s": 21,
+  "max_gap_bridged_frames": 444,
+  "mean_boxes_per_frame": 0.7770398481973435
+ },
+ "Strassenbahn_Gmunden_in_der_Alois_Kaltenbruner_Strasse_2011.webm": {
+  "frames": 3521,
+  "unique_ids": 84,
+  "ids_ge_1s": 23,
+  "mean_track_len_frames": 32.666666666666664,
+  "fragmentations": 161,
+  "reappear_after_gap_ge_1s": 11,
+  "max_gap_bridged_frames": 150,
+  "mean_boxes_per_frame": 0.7793240556660039
+ },
+ "Traffic_on_Slovenska_street.webm": {
+  "frames": 1353,
+  "unique_ids": 113,
+  "ids_ge_1s": 74,
+  "mean_track_len_frames": 92.79646017699115,
+  "fragmentations": 110,
+  "reappear_after_gap_ge_1s": 21,
+  "max_gap_bridged_frames": 182,
+  "mean_boxes_per_frame": 7.750184774575018
+ },
+ "Traffic_on_Slovenska_street_2.webm": {
+  "frames": 466,
+  "unique_ids": 32,
+  "ids_ge_1s": 17,
+  "mean_track_len_frames": 81.625,
+  "fragmentations": 54,
+  "reappear_after_gap_ge_1s": 10,
+  "max_gap_bridged_frames": 110,
+  "mean_boxes_per_frame": 5.605150214592275
+ },
+ "_run": {
+  "wall_s": 11.587514638900757,
+  "frames": 24837,
+  "fps": 2143.4277128435324,
+  "timing_s": {
+   "decode": 1.8484906619414687,
+   "preprocess": 0.9032528058160096,
+   "detect": 9.294340429129079,
+   "embed": 0.0005074003711342812,
+   "track": 10.295605131192133
+  },
+  "tracker_timing_s": {
+   "gpu_pre": 1.7804325071685243,
+   "match": 3.388893473781659,
+   "gpu_post": 3.2185670705139566,
+   "host": 10.006098033860326,
+   "sync_wait": 5.788776302244514
+  },
+  "tracker_stats": {
+   "oru": 3083,
+   "reid": 0,
+   "ocr": 650,
+   "id_recovered": 0,
+   "dropped_dets": 0,
+   "slots_full": 0
+  },
+  "overlay": false
+ }
+}
