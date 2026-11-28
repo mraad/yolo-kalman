@@ -1,7 +1,28 @@
-# CLAUDE.md — notes for agents working on yolo-kalman
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 Native multi-object tracker: Ultralytics YOLO (detector only) + own GPU Kalman / BYTE / OC-SORT /
 re-ID tracker in PyTorch, batched over streams. See README.md for results and commands.
+
+Needs Linux + NVIDIA GPU + CUDA 13 (NVDEC, TensorRT, nvcc). A checkout without `.venv/`, `models/`,
+`clips/` (e.g. the macOS copy) can only edit code and docs, not run it.
+
+## Commands (README "Commands" has the full set)
+```
+./run.sh scripts/download_clips.py                    # clips/ (untrusted)
+./run.sh scripts/export_trt.py yolo26m.pt --nms-free  # models/ engine
+./run.sh scripts/make_synthetic.py                    # data/synth clips + GT
+REQUIRE_E2E=1 ./run.sh -m pytest -rs -q               # all tests
+./run.sh -m pytest tests/test_synthetic.py::test_gpu_hungarian_cascade_matches_lapjv -q   # one test
+./run.sh scripts/eval_synth.py --overlay              # HOTA/IDF1/IDSW -> results/synth
+./run.sh scripts/track.py clips/*.webm --out results/real --overlay
+./run.sh scripts/bench.py --streams 1 4 8 16 32 --gpus 0 1 --frames 1200 --repeats 3 --assign gpu_hungarian
+./run.sh scripts/bench_table.py "<tag>"               # results/bench/bench_<tag>*.json -> table.md
+python3 docs/build_docs.py                            # docs/index.src.html -> docs/index.html
+```
+No linter configured. Edit `docs/index.src.html`, never the generated `docs/index.html`; the build
+reads `results/bench/bench_audit_{gpu_hungarian,lapjv}.json`.
 
 ## Run things through `./run.sh`
 - `./run.sh <script.py | -m pytest ...>` = `.venv/bin/python -I` with **LD_LIBRARY_PATH unset**.
@@ -32,8 +53,8 @@ re-ID tracker in PyTorch, batched over streams. See README.md for results and co
 - `reid.py` ResNet-18 RoI-aligned crops → 512-d embeddings.
 - `pipeline.py` producer thread (decode+letterbox+detect+embed, low-prio CUDA stream) / consumer
   (tracker, high-prio stream). `synthetic.py`, `simrun.py`, `metrics.py` (HOTA re-impl + motmetrics).
-- `scripts/`: `export_trt.py`, `download_clips.py`, `make_synthetic.py`, `eval_synth.py`,
-  `track.py`, `bench.py`. Tests in `tests/`.
+- `overlay.py` CPU boxes/ids/trails (visualisation only); `summary.py` per-clip stats without GT.
+- `scratch/`: throwaway probes and logs; `warm.py` and `real_replay.py` are referenced below.
 
 ## Gotchas
 - Tests: `REQUIRE_E2E=1 ./run.sh -m pytest -rs -q`. Without it, missing engine/clips make the e2e
