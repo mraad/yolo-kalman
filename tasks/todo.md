@@ -100,5 +100,20 @@ Decisions (made unattended):
 - [x] root cause of two ids on one object: duplicate detections from the head (2,794 pairs IoU > 0.8 in
   10,560 frames) -> `detector.duplicate_of_better`, test in tests/test_detector.py; duplicate track
   pair-frames 244 -> 25 (results/real_dedup); synthetic table unchanged for the full tracker
-- [ ] open: README real-clip and throughput tables are from runs before the duplicate fix
+- [x] manual (docs/index.html): section 3.2 duplicate detections, 25 tests, note on old tables, 2 limitations
+- [x] README + manual real-clip and throughput tables re-run after the duplicate fix (results/real_dedup, real_noreid_dedup, bench/bench_dedup_*.json)
 - [ ] open: a lost track can match the wrong object for a few frames (car 11 on the van, frames 138-140)
+
+## roboflow `trackers` exploration (branch explore/trackers-integration, 2026-11-28)
+- [x] harness scratch/compare_trackers.py: same simulated detections -> ours vs SORT/ByteTrack/OC-SORT/
+  BoT-SORT(+reid)/C-BIoU/McByte; results/compare_trackers.md, findings docs/TRACKERS.md
+- [x] verdict: do not replace (ours HOTA 0.906 vs best library 0.839, OC-SORT 8 s buffer; CPU per-stream API
+  breaks the batched GPU design); trackers.eval matches metrics.py to 4 decimals
+- [ ] decide: port CMC (per-stream affine on KF state) only if real clips show camera motion
+- [ ] optional: run library trackers on recorded real detections (scratch/real_replay.py) on the GPU host
+- [x] MOT17 val (2,652 frames) with own detector + tracker on Mac mps: scratch/eval_mot17.py, results/mot17*,
+  docs/TRACKERS.md. Defaults lose to library ByteTrack/BoT-SORT (43.6 vs 48.9 HOTA at 736x1280);
+  low_quality_r_scale=1 + no re-ID + no gate -> 51.1 (beats all, tuned on val = optimistic)
+- [x] TorchYolo / AppearanceEncoder accept a device string (cpu/mps) like MultiStreamTracker
+- [ ] decide: score-based low-q R inflation off by default / only for shrinking boxes? re-check synthetic + real
+- [ ] proper re-ID weights (person re-ID model instead of ImageNet ResNet-18) before trusting S4 on real crowds

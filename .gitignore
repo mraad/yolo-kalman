@@ -12,3 +12,5 @@ models/
 .pytest_cache/
 data/synth/*.mp4
 .DS_Store
+data/mot17/
+results/mot17*/dets/
