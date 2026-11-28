@@ -1,6 +1,6 @@
 # roboflow `trackers` vs yolo-kalman's tracker
 
-Exploration on branch `explore/trackers-integration`. Library: `../trackers` (roboflow/trackers 2.7.1,
+Exploration on branch `explore/trackers-integration`. Library: [roboflow/trackers](https://github.com/roboflow/trackers) 2.7.1 (cloned to `../trackers`,
 Apache-2.0): SORT, ByteTrack, OC-SORT, BoT-SORT, C-BIoU, McByte, plus CMC, re-ID, TrackEval-style eval.
 
 ## What the library is
@@ -76,8 +76,10 @@ Worth taking:
 The library is not a project dependency. A throwaway venv (any OS, CPU torch) is enough:
 
 ```
-uv venv --python 3.12 /tmp/tv && uv pip install --python /tmp/tv/bin/python torch lap motmetrics \
-    -e ../trackers -e .
+git clone https://github.com/roboflow/trackers ../trackers
+uv venv --python 3.12 /tmp/tv
+uv pip install --python /tmp/tv/bin/python torch torchvision ultralytics lap motmetrics -e ../trackers
+uv pip install --python /tmp/tv/bin/python --no-deps -e .   # project torch pin is CUDA-13-only
 /tmp/tv/bin/python -I scratch/compare_trackers.py --fp 0 0.5 --seeds 3
 ```
 

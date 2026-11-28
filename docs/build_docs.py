@@ -1,12 +1,12 @@
-"""Build docs/index.html (usage: python3 docs/build_docs.py) from docs/index.src.html: embed images, throughput chart and table rows."""
-import base64, json, sys
+"""Build docs/index.html (usage: python3 docs/build_docs.py) from docs/index.src.html: embed images, throughput and MOT17 charts, table rows."""
+import base64, json
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 img = root / "docs/img"
 src = (root / "docs/index.src.html").read_text()
-a = json.loads((root / "results/bench/bench_audit_gpu_hungarian.json").read_text())
-b = json.loads((root / "results/bench/bench_audit_lapjv.json").read_text())
+a = json.loads((root / "results/bench/bench_dedup_gpu_hungarian.json").read_text())
+b = json.loads((root / "results/bench/bench_dedup_lapjv.json").read_text())
 assert [r["streams"] for r in a] == [r["streams"] for r in b]
 
 # chart: grouped bars, y 0..6000
@@ -43,6 +43,28 @@ for ra, rb in zip(a, b):
     rows.append(f'<tr><td class="n">{ra["streams"]}</td><td class="n">{ra["fps_total"]:,.0f}</td><td class="n">{rb["fps_total"]:,.0f}</td>'
                 f'<td class="n">{ra["fps_total"]/rb["fps_total"]:.2f}×</td><td class="n">{util}</td>'
                 f'<td class="n">{tr[0]:.2f} / {tr[1]:.2f} / {tr[2]:.2f}</td></tr>')
+# MOT17 val HOTA, horizontal bars (results/mot17_1280/metrics.json from scratch/eval_mot17.py)
+m = json.loads((root / "results/mot17_1280/metrics.json").read_text())
+order = [("ours", "ours, default settings"), ("ours no-reid", "ours, no re-ID"), ("ours ByteTrack-like", "ours, ByteTrack-like"),
+         ("ours tuned", "ours, 3 settings changed"), ("lib ByteTrack", "library ByteTrack"),
+         ("lib BoTSORT", "library BoT-SORT"), ("lib OCSORT", "library OC-SORT")]
+W2, L2, rh, xmax = 640, 190, 30, 60
+x2 = lambda v: L2 + v / xmax * (W2 - L2 - 50)
+H2 = 20 + rh * len(order) + 34
+mo = [f'<svg viewBox="0 0 {W2} {H2}" role="img" aria-label="Horizontal bars of HOTA in percent on MOT17 val at 736 by 1280 for seven trackers.">']
+for t in range(0, xmax + 1, 10):
+    mo.append(f'<line x1="{x2(t):.1f}" x2="{x2(t):.1f}" y1="14" y2="{20 + rh * len(order)}" class="grid"/>')
+    mo.append(f'<text x="{x2(t):.1f}" y="{H2 - 18}" text-anchor="middle" class="t-sm">{t}</text>')
+for i, (k, label) in enumerate(order):
+    v = m[k]["HOTA"] * 100; yy = 20 + rh * i
+    mo.append(f'<text x="{L2 - 8}" y="{yy + 17}" text-anchor="end">{label}</text>')
+    mo.append(f'<rect class="{"bar2" if k.startswith("lib") else "bar1"}" x="{L2}" y="{yy + 4}" width="{x2(v) - L2:.1f}" height="{rh - 10}" rx="2">'
+              f'<title>{label}: HOTA {v:.1f} %</title></rect>')
+    mo.append(f'<text x="{x2(v) + 6:.1f}" y="{yy + 17}" class="t-sm">{v:.1f}</text>')
+mo.append(f'<text x="{L2 + (W2 - L2 - 50) / 2:.1f}" y="{H2 - 2}" text-anchor="middle" class="t-sm">HOTA (%)</text>')
+mo.append("</svg>")
+src = src.replace("{{MOT17_CHART}}", "\n".join(mo))
+
 src = src.replace("{{CHART}}", chart).replace("{{TPUT_ROWS}}", "\n".join(rows))
 for name in ("strip_g120", "traffic", "doves", "station"):
     data = base64.b64encode((img / f"{name}.jpg").read_bytes()).decode()

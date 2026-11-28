@@ -1,8 +1,9 @@
+<meta charset="utf-8">
 <title>yolo-kalman Manual</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Source+Sans+3:ital,wght@0,400;0,600;1,400&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&amp;family=Source+Sans+3:ital,wght@0,400;0,600;1,400&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap">
 <style>
 /* Layout: one reading column (~70ch) with a sticky contents rail on wide screens; figures may run wider than the text. */
 :root {
@@ -149,13 +150,14 @@ html { scroll-behavior: smooth; }
   <p class="eyebrow">Technical manual</p>
   <h1>yolo-kalman: GPU multi-object tracker</h1>
   <p class="lede">The tracker finds objects in video and gives each object a track id. The id stays the same when the object goes fully behind an obstacle and comes back. All steps run on the GPU.</p>
-  <p class="meta">Code state of 2026-11-27, after the audit fixes. Test host: 2 × NVIDIA RTX PRO 6000 Blackwell (96 GB), CUDA 13.2 driver.</p>
+  <p class="meta">Code state of 2026-11-27, after the audit fixes and the duplicate-detection fix. Test host: 2 × NVIDIA RTX PRO 6000 Blackwell (96 GB), CUDA 13.2 driver.</p>
+  <p class="meta">Last updated: 2026-11-28. Adds the MOT17 evaluation and the comparison with the <a href="https://github.com/roboflow/trackers">roboflow <code>trackers</code></a> library.</p>
   <div class="facts" role="list">
     <div class="fact" role="listitem"><b>13 / 13</b><span>full occlusions with the same id (synthetic clips, gaps up to 157 frames)</span></div>
     <div class="fact" role="listitem"><b>0</b><span>ID switches on the synthetic clips</span></div>
-    <div class="fact" role="listitem"><b>5,664 fps</b><span>end to end, 32 streams, 2 GPUs (median of 3 runs)</span></div>
+    <div class="fact" role="listitem"><b>5,751 fps</b><span>end to end, 32 streams, 2 GPUs (median of 3 runs)</span></div>
     <div class="fact" role="listitem"><b>0.40 ms</b><span>one tracker step, 8 streams, tracker alone</span></div>
-    <div class="fact" role="listitem"><b>23 / 23</b><span>tests pass with <code>REQUIRE_E2E=1</code></span></div>
+    <div class="fact" role="listitem"><b>25 / 25</b><span>tests pass with <code>REQUIRE_E2E=1</code> (2026-11-28, 31.85 s)</span></div>
   </div>
 </header>
 
@@ -196,6 +198,14 @@ html { scroll-behavior: smooth; }
   <dt>gate</dt><dd>A limit. A pair above the gate cannot match.</dd>
   <dt>CUDA graph</dt><dd>A recorded set of GPU kernels. The GPU replays it with one call and no Python work.</dd>
   <dt>host sync</dt><dd>A point where the CPU waits for the GPU to finish.</dd>
+  <dt>ground truth (GT)</dt><dd>The correct boxes and ids of a clip, made by a person or by the clip generator.</dd>
+  <dt>HOTA</dt><dd>Higher Order Tracking Accuracy, 0 to 1 (or 0 to 100 %). The geometric mean of DetA and AssA, averaged over IoU limits 0.05 to 0.95.</dd>
+  <dt>DetA</dt><dd>Detection accuracy. It measures how many GT boxes have a matching output box.</dd>
+  <dt>AssA</dt><dd>Association accuracy. It measures how well one output id stays on one GT object.</dd>
+  <dt>IDF1</dt><dd>The F1 score of id matches over the full clip.</dd>
+  <dt>IDSW</dt><dd>ID switch. The output id on one GT object changes.</dd>
+  <dt>trackers library</dt><dd>The open-source multi-object tracking library <a href="https://github.com/roboflow/trackers">roboflow <code>trackers</code></a> (<a href="https://github.com/roboflow/trackers">https://github.com/roboflow/trackers</a>), version 2.7.1. It has SORT, ByteTrack, OC-SORT, BoT-SORT, C-BIoU and McByte, and a TrackEval-parity evaluator. This project uses it only for comparison and evaluation.</dd>
+  <dt>MOTA</dt><dd>Multiple Object Tracking Accuracy: 1 − (misses + false boxes + IDSW) / GT boxes.</dd>
 </dl>
 
 <!-- ======================================================================= -->
@@ -259,12 +269,22 @@ html { scroll-behavior: smooth; }
 <tbody>
 <tr><td>Decode</td><td>Decodes frames to RGB in GPU memory.</td><td><code>decode.NvDecSource</code>: PyNvVideoCodec 2.2.4 <code>ThreadedDecoder</code>, DLPack to torch. OpenCV CPU decode is the fallback.</td></tr>
 <tr><td>Letterbox</td><td>Scales each frame to fit 384×640 and fills the border with grey (114/255).</td><td><code>preprocess.letterbox_into</code>, bilinear, fp16.</td></tr>
-<tr><td>Detect</td><td>Finds objects. The NMS-free head gives up to 150 boxes per frame with no host sync.</td><td><code>detector.TRTYolo</code>, engine <code>yolo26m_384x640_b64_e2e_fp16.engine</code>, dynamic batch up to 64.</td></tr>
+<tr><td>Detect</td><td>Finds objects. The NMS-free head gives up to 150 boxes per frame with no host sync. Near-duplicate boxes (IoU &gt; 0.8, any class) are then dropped, see 3.2.</td><td><code>detector.TRTYolo</code>, engine <code>yolo26m_384x640_b64_e2e_fp16.engine</code>, dynamic batch up to 64.</td></tr>
 <tr><td>Un-letterbox</td><td>Maps boxes back to source pixels and clips them to the image.</td><td>Vectorised in <code>pipeline._detect_embed</code>. Constants are built once.</td></tr>
 <tr><td>Embed</td><td>Crops each detection with score ≥ 0.5 and makes a 512-value embedding.</td><td><code>reid.AppearanceEncoder</code>: RoI-align 128×64 crops, ResNet-18 (ImageNet), fp16, L2-normalised. One call for all streams.</td></tr>
 <tr><td>Track</td><td>Matches detections to tracks and updates the tracks.</td><td><code>tracker.MultiStreamTracker</code>: <code>submit()</code> per frame, <code>collect()</code> per chunk.</td></tr>
 </tbody></table></div>
 <p>The engine alone processes about 3,300 images per second on one GPU at batch 32–64. NVDEC decodes about 5,000 fps for one 480p stream and about 20,000 fps for 16 decoders.</p>
+
+<h3><span class="num">3.2</span>Duplicate detections</h3>
+<p>The detector sometimes gives one object two times: a second box, or a second class label such as car and truck. The 12 real clips have 2,794 such pairs of boxes with IoU &gt; 0.8 in 10,560 frames (<code>scratch/dup_probe.py</code>). Each copy started its own track, so one object had two ids for some frames.</p>
+<ul>
+  <li><code>detector.duplicate_of_better</code> drops the lower-score box of each pair with IoU &gt; 0.8. The class is not used.</li>
+  <li>The function is one pass on the score-sorted, padded output. It is shape-static and has no host sync.</li>
+  <li>Both heads use it: <code>postprocess_e2e</code> and <code>postprocess_raw</code>. The NMS of the raw head works per class, so it keeps a duplicate with a different class.</li>
+  <li>A second object that is half hidden by the first has a low IoU and stays.</li>
+</ul>
+<p>Frames where two tracks overlap with IoU &gt; 0.8: 244 before the change, 25 after (<code>results/real_dedup</code>). The synthetic occlusion table is the same for the full tracker. <code>tests/test_detector.py</code> tests the function.</p>
 
 <!-- ======================================================================= -->
 <h2 id="tracker"><span class="num">4</span>Tracker step</h2>
@@ -660,6 +680,43 @@ for r in pipe.run():                      # one StreamResult per stream
         ...</code></pre>
 <p>Create the <code>Pipeline</code> before you open other NVDEC decoders. The tracker records its CUDA graphs in the constructor. Decoder threads on the legacy stream can break a recording.</p>
 
+<h3><span class="num">9.10</span>Evaluate on MOT17 val</h3>
+<p>MOT17 is a public pedestrian benchmark with ground truth. The val split here is the second half of the 7 MOT17 train sequences: 2,652 frames. The <a href="https://github.com/roboflow/trackers">roboflow <code>trackers</code></a> library hosts this split.</p>
+<p><code>scratch/eval_mot17.py</code> does not use NVDEC or TensorRT. It reads JPEG frames, runs <code>TorchYolo</code> (<code>yolo26m.pt</code>, FP16, persons only, conf 0.1) and <code>AppearanceEncoder</code> on any torch device, and runs the tracker on the CPU (<code>assign="lapjv"</code>). All 7 sequences run as parallel streams. The script scores the output with the evaluator of the <code>trackers</code> library (TrackEval parity, MOT17 class rules).</p>
+<p><code>TorchYolo</code> and <code>AppearanceEncoder</code> accept an int (CUDA device) or a device string such as <code>"cpu"</code> or <code>"mps"</code>, the same as <code>MultiStreamTracker</code>.</p>
+<div class="caution"><b>Caution</b>Do not publish MOT17 frames or videos made from them. The licence is CC BY-NC-SA 3.0. <code>data/mot17/</code> and the cached detections are in <code>.gitignore</code>.</div>
+<ol class="steps">
+  <li>Clone the library next to this project.<pre><code>git clone https://github.com/roboflow/trackers ../trackers</code></pre></li>
+  <li>Make a separate environment. The <code>trackers</code> library is not a project dependency.<pre><code>uv venv --python 3.12 /tmp/tv
+uv pip install --python /tmp/tv/bin/python torch torchvision ultralytics lap motmetrics -e ../trackers</code></pre></li>
+  <li>Install this project without its dependencies. Its torch pin comes from the CUDA 13 index, which has no macOS wheels. The scripts do not need TensorRT or PyNvVideoCodec.<pre><code>uv pip install --python /tmp/tv/bin/python --no-deps -e .</code></pre></li>
+  <li>Download the three archives to <code>data/mot17/</code>.<pre><code>mkdir -p data/mot17 &amp;&amp; cd data/mot17
+B=https://storage.googleapis.com/com-roboflow-marketing/trackers/datasets/mot17-v2
+for a in frames annotations public-detections; do curl -sSfL -o val-$a.zip $B/mot17-val-$a.zip; done</code></pre></li>
+  <li>Unzip the archives. The frames are about 406 MB.<pre><code>for z in *.zip; do unzip -qo $z; done; cd ../..</code></pre></li>
+  <li>Run detection, the tracker variants and the evaluation. On a Mac, use <code>--device mps</code>. The first run downloads <code>models/yolo26m.pt</code>.<pre><code>/tmp/tv/bin/python -I scratch/eval_mot17.py --device mps --imgsz 736 1280 --out results/mot17_1280</code></pre>
+  <div class="caution"><b>Caution</b>On a Linux GPU host, remove <code>LD_LIBRARY_PATH</code> for this command. If the host path loads an older cuDNN, every convolution fails with <code>CUDNN_STATUS_SUBLIBRARY_LOADING_FAILED</code>.</div>
+  <pre><code>env -u LD_LIBRARY_PATH /tmp/tv/bin/python -I scratch/eval_mot17.py --device 0 --imgsz 736 1280 --out results/mot17_1280</code></pre></li>
+  <li>Read <code>results/mot17_1280/metrics.md</code>. Tracks of each variant are in <code>results/mot17_1280/tracks/</code>.</li>
+  <li>To draw one sequence, use <code>--render</code>. The video goes to <code>results/mot17_1280/MOT17-09-FRCNN_ours.mp4</code>.<pre><code>/tmp/tv/bin/python -I scratch/eval_mot17.py --out results/mot17_1280 --render MOT17-09-FRCNN</code></pre></li>
+</ol>
+<p>Add <code>--skip-detect</code> to replay the cached detections in <code>&lt;out&gt;/dets/</code> without the detector.</p>
+<p>The procedure was tested on 2026-11-28 from fresh clones on two hosts. Step 6 times include detection.</p>
+<div class="tbl"><table>
+<thead><tr><th>Host</th><th><code>--device</code></th><th class="n">Step 6 time</th><th class="n">HOTA, ours, default settings (%)</th></tr></thead>
+<tbody>
+<tr><td>macOS, Apple MPS device</td><td><code>mps</code></td><td class="n">3 min 54 s</td><td class="n">43.6</td></tr>
+<tr><td>Linux, RTX PRO 6000 (CUDA)</td><td><code>0</code></td><td class="n">3 min 5 s</td><td class="n">43.5</td></tr>
+</tbody></table></div>
+<p>Detector numerics are not the same on MPS and CUDA. In the test, HOTA, DetA, IDF1 and MOTA differed by up to 0.3 points, and IDSW by up to 17. The tables in 11.5 come from the MPS run.</p>
+
+<h3><span class="num">9.11</span>Compare with the trackers library on synthetic scenes</h3>
+<ol class="steps">
+  <li>Use the environment of 9.10, steps 1 to 3.</li>
+  <li>Run the comparison. It feeds the same simulated detections to all trackers.<pre><code>/tmp/tv/bin/python -I scratch/compare_trackers.py --fp 0 0.5 --seeds 3 &gt; results/compare_trackers.md</code></pre></li>
+  <li>Read <code>results/compare_trackers.md</code>.</li>
+</ol>
+
 <!-- ======================================================================= -->
 <h2 id="config"><span class="num">10</span>Configuration</h2>
 <h3><span class="num">10.1</span><code>TrackerConfig</code> (tracker.py)</h3>
@@ -739,27 +796,28 @@ for r in pipe.run():                      # one StreamResult per stream
 <div class="tbl"><table>
 <thead><tr><th>Measure</th><th class="n">full</th><th class="n">no re-ID</th></tr></thead>
 <tbody>
-<tr><td>Unique ids, all 12 clips</td><td class="n">603</td><td class="n">833</td></tr>
-<tr><td>Objects seen again under their old id after a gap ≥ 1 s</td><td class="n">510</td><td class="n">237</td></tr>
-<tr><td>ORU re-updates / S4 re-IDs / OCR matches / id recoveries</td><td class="n">3,291 / 1,217 / 729 / 175</td><td class="n">–</td></tr>
+<tr><td>Unique ids, all 12 clips</td><td class="n">590</td><td class="n">821</td></tr>
+<tr><td>Objects seen again under their old id after a gap ≥ 1 s</td><td class="n">458</td><td class="n">210</td></tr>
+<tr><td>ORU re-updates / S4 re-IDs / OCR matches / id recoveries</td><td class="n">3,160 / 1,209 / 701 / 184</td><td class="n">–</td></tr>
 <tr><td>Dropped detections / slot overflows</td><td class="n">0 / 0</td><td class="n">–</td></tr>
 </tbody></table></div>
 <div class="caution"><b>Caution</b>These clips have no ground truth. Fewer ids can also come from wrong merges. The real-clip numbers show the behaviour, not the accuracy.</div>
-<p>Two full runs with the same solver give 601 and 619 ids. The pipeline is not bit-identical from run to run, because the detector and embedding numerics change slightly. Solver comparisons on real data therefore use recorded inputs.</p>
+<p>These runs include the duplicate-detection change (3.2). Before the change the full tracker gave 603 ids and 510 objects seen again, and no re-ID gave 833 and 237.</p>
+<p>Before the change, two full runs with the same solver gave 601 and 619 ids. The pipeline is not bit-identical from run to run, because the detector and embedding numerics change slightly. Solver comparisons on real data therefore use recorded inputs.</p>
 
 <h3><span class="num">11.3</span>Throughput</h3>
-<p>End to end: NVDEC, TensorRT, re-ID and tracker, with no overlay. The 5 longest clips repeat in turn, 1,200 frames per stream. Streams are split over GPU 0 and GPU 1, one worker process per GPU. Each value is the median of 3 runs. The spread between runs is up to 6 %.</p>
+<p>End to end: NVDEC, TensorRT, re-ID and tracker, with no overlay. The 5 longest clips repeat in turn, 1,200 frames per stream. Streams are split over GPU 0 and GPU 1, one worker process per GPU. Each value is the median of 3 runs. The spread between runs is up to 5 %.</p>
 <figure class="chart">
 <div class="legend"><span><i style="background:var(--s1)"></i>GPU Hungarian (default)</span><span><i style="background:var(--s2)"></i>lapjv (CPU cascade)</span></div>
 <div class="dia">{{CHART}}</div>
-<figcaption><b>Figure 10. Frames per second, all streams together.</b> The GPU Hungarian cascade is 1.42× to 1.65× faster. Hover a bar to see its value. The table below has all values.</figcaption>
+<figcaption><b>Figure 10. Frames per second, all streams together.</b> The GPU Hungarian cascade is 1.43× to 1.63× faster. Hover a bar to see its value. The table below has all values.</figcaption>
 </figure>
 <div class="tbl"><table>
 <thead><tr><th class="n">streams</th><th class="n">GPU Hungarian fps</th><th class="n">lapjv fps</th><th class="n">speed-up</th><th class="n">GPU utilisation (Hungarian)</th><th class="n">tracker pre / match / post s (Hungarian, GPU time)</th></tr></thead>
 <tbody>{{TPUT_ROWS}}</tbody></table></div>
 <ul>
   <li>The tracker alone (8 streams, synthetic detections, compiled with CUDA graphs) takes <b>0.40 ms per step</b> with the GPU cascade and 2.09 ms with lapjv. GPU split: 0.07 ms pre, 0.11 ms match (6 solver launches, about 45 µs), 0.12 ms post.</li>
-  <li>TensorRT alone reaches about 6,600 fps on 2 GPUs. The full pipeline reaches 80 % (16 streams) to 86 % (32 streams) of that.</li>
+  <li>TensorRT alone reaches about 6,600 fps on 2 GPUs. The full pipeline reaches 80 % (16 streams) to 87 % (32 streams) of that.</li>
   <li>The tracker kernels compete with TensorRT for the GPU. One step takes 0.4 ms alone and about 2.4 ms under full load.</li>
 </ul>
 
@@ -774,7 +832,52 @@ for r in pipe.run():                      # one StreamResult per stream
 <tr><td>5</td><td>GPU Hungarian, cascade on the GPU, 1 sync per chunk.</td><td>4,655 fps (16 streams).</td></tr>
 <tr><td>6</td><td>Fusable element-wise Kalman code, faster solver kernel.</td><td>Tracker step 0.66 → 0.40 ms. 5,245 fps (32 streams).</td></tr>
 <tr><td>7</td><td>Producer split into reader and detector threads.</td><td>5,272 fps (16) / 5,664 fps (32), GPU utilisation 85–91 %.</td></tr>
+<tr><td>8</td><td>Duplicate detections dropped (3.2).</td><td>5,271 fps (16) / 5,751 fps (32), GPU utilisation 84–90 %.</td></tr>
 </tbody></table></div>
+
+<h3><span class="num">11.5</span>MOT17 val</h3>
+<p>Procedure 9.10 made these results. Every tracker uses the same cached detections and embeddings. The library trackers use their default settings, with camera motion compensation off.</p>
+<div class="tbl"><table>
+<thead><tr><th>Tracker</th><th class="n">HOTA 384×640 (%)</th><th class="n">IDF1 (%)</th><th class="n">IDSW</th><th class="n">HOTA 736×1280 (%)</th><th class="n">IDF1 (%)</th><th class="n">IDSW</th></tr></thead>
+<tbody>
+<tr><td>ours, default settings</td><td class="n">34.6</td><td class="n">35.4</td><td class="n">263</td><td class="n">43.6</td><td class="n">48.4</td><td class="n">428</td></tr>
+<tr><td>ours, no re-ID</td><td class="n">36.5</td><td class="n">39.2</td><td class="n">235</td><td class="n">46.8</td><td class="n">54.4</td><td class="n">416</td></tr>
+<tr><td>ours, ByteTrack-like</td><td class="n">36.4</td><td class="n">38.7</td><td class="n">260</td><td class="n">46.6</td><td class="n">54.2</td><td class="n">426</td></tr>
+<tr><td>library ByteTrack</td><td class="n">38.4</td><td class="n">40.3</td><td class="n">89</td><td class="n">48.9</td><td class="n">56.3</td><td class="n">154</td></tr>
+<tr><td>library OC-SORT</td><td class="n">37.4</td><td class="n">39.5</td><td class="n">55</td><td class="n">43.4</td><td class="n">50.3</td><td class="n">131</td></tr>
+<tr><td>library BoT-SORT</td><td class="n">38.9</td><td class="n">41.0</td><td class="n">72</td><td class="n">48.0</td><td class="n">55.3</td><td class="n">138</td></tr>
+<tr class="em"><td>ours, 3 settings changed (see below)</td><td class="n">40.4</td><td class="n">44.0</td><td class="n">88</td><td class="n">51.1</td><td class="n">60.2</td><td class="n">147</td></tr>
+</tbody></table></div>
+<figure class="chart">
+<div class="legend"><span><i style="background:var(--s1)"></i>this tracker</span><span><i style="background:var(--s2)"></i>trackers library</span></div>
+<div class="dia">{{MOT17_CHART}}</div>
+<figcaption><b>Figure 11. HOTA on MOT17 val, detector input 736×1280.</b> With default settings this tracker is below library ByteTrack and BoT-SORT. With 3 settings changed it is above all of them.</figcaption>
+</figure>
+<p>The 3 changed settings are <code>low_quality_r_scale=1</code> and <code>low_quality_size_r_scale=1</code>, <code>use_appearance=False</code>, and <code>gate_chi2=1e9</code> (no gate). The causes of the loss:</p>
+<ul>
+  <li><b>Low-quality matches.</b> The tracker treats every match with score below 0.5 as a partial occlusion and multiplies R by 10⁴ (6.1). In MOT17 many true, small pedestrians score below 0.5. Their tracks then do not follow the detections and switch ids. <code>low_quality_r_scale=1</code> alone adds 3.5 to 4 HOTA points.</li>
+  <li><b>Re-ID.</b> The ImageNet ResNet-18 embeddings do not separate people in a crowd. Re-ID costs 2 to 3 HOTA points. The synthetic tests use clean embeddings, so they do not show this.</li>
+  <li><b>Gate.</b> The Mahalanobis gate has almost no effect on HOTA. Without it, IDSW goes down.</li>
+  <li><b>Detector input size.</b> At 384×640 the recall is 32 % and DetA is 26.5 %. At 736×1280 DetA is 40.9 %.</li>
+</ul>
+<div class="caution"><b>Caution</b>The 3 settings were chosen on the same val split. The 51.1 % result is optimistic. The defaults are not changed, because the synthetic occlusion results need the low-quality handling and re-ID.</div>
+
+<h3><span class="num">11.6</span>Comparison on the synthetic scenes</h3>
+<p>Procedure 9.11 made these results. The scenes are the gap 10, 30, 60 and 120 bars, the crossing, and one object that slows down while hidden. Values are means over 6 scenes × 3 seeds, with 0.5 false boxes per frame. The library trackers ran with a 30-frame and a 240-frame (8 s) lost buffer.</p>
+<div class="tbl"><table>
+<thead><tr><th>Tracker</th><th class="n">HOTA</th><th class="n">IDF1</th><th class="n">IDSW per run</th></tr></thead>
+<tbody>
+<tr class="em"><td>ours, default settings</td><td class="n">0.906</td><td class="n">0.970</td><td class="n">0.00</td></tr>
+<tr><td>ours, no re-ID</td><td class="n">0.865</td><td class="n">0.909</td><td class="n">0.22</td></tr>
+<tr><td>library OC-SORT, 240-frame buffer</td><td class="n">0.839</td><td class="n">0.898</td><td class="n">0.17</td></tr>
+<tr><td>best other library tracker (SORT, 240-frame buffer)</td><td class="n">0.719</td><td class="n">0.687</td><td class="n">2.28</td></tr>
+</tbody></table></div>
+<ul>
+  <li>SORT, ByteTrack, BoT-SORT, C-BIoU and McByte lose the id of every object behind the bar, also at gap 10. The partial, low-score boxes before the bar move their Kalman state away from the object.</li>
+  <li>BoT-SORT with re-ID gives the same result as without re-ID. It uses appearance only when IoU ≥ 0.5, so it cannot bridge a gap.</li>
+  <li>The synthetic scenes test the cases this tracker was made for. 11.5 shows the result on real crowded footage.</li>
+</ul>
+<p>Metric check: on 6 outputs, the HOTA, IDF1, MOTA and IDSW of <code>metrics.py</code> are equal to the values of the <code>trackers</code> evaluator to 4 decimals.</p>
 
 <!-- ======================================================================= -->
 <h2 id="trouble"><span class="num">12</span>Troubleshooting</h2>
@@ -790,6 +893,7 @@ for r in pipe.run():                      # one StreamResult per stream
 <tr><td><code>[decode] NVDEC failed ... using OpenCV</code></td><td>NVDEC cannot open the file.</td><td>Make sure the codec is VP9, H.264, HEVC or MPEG-4. The OpenCV fallback works but is slower.</td></tr>
 <tr><td><code>[detector] TensorRT load failed</code></td><td>The engine was built for another TensorRT version or GPU.</td><td>Export the engine again on this host (procedure 9.3).</td></tr>
 <tr><td>Benchmark reports <code>worker process died</code> or <code>results are missing</code></td><td>A worker failed fast. The old hang is now a fast failure.</td><td>Run the setting again. Read the worker traceback in the output.</td></tr>
+<tr><td><code>ModuleNotFoundError: No module named 'trackers'</code> in <code>eval_mot17.py</code> or <code>compare_trackers.py</code></td><td>The <code>trackers</code> library is not a project dependency.</td><td>Use the separate environment of procedure 9.10, steps 1 to 3.</td></tr>
 <tr><td>CUDA graph capture error at start</td><td>Another decoder thread used the legacy stream during capture.</td><td>Create the <code>Pipeline</code> or tracker before you open other decoders.</td></tr>
 </tbody></table></div>
 
@@ -797,9 +901,12 @@ for r in pipe.run():                      # one StreamResult per stream
 <h2 id="limits"><span class="num">13</span>Limitations</h2>
 <ul>
   <li>No permissively licensed detector is built. The <code>Detector</code> protocol accepts one (YOLOX, RT-DETR, D-FINE).</li>
-  <li>Real-clip quality is not verified, because the clips have no ground truth.</li>
+  <li>Real-clip quality is not verified, because the clips have no ground truth. MOT17 val (11.5) is the only real footage with ground truth that was tested.</li>
   <li>ResNet-18 ImageNet features are not a trained re-ID model. Objects that look the same, for example cars of the same colour, can get the wrong id. The Mahalanobis gate and the class groups reduce this risk.</li>
-  <li>HOTA is a re-implementation, not TrackEval.</li>
+  <li>A LOST track can match the wrong object for a few frames. Example: in the README animation, car 11 is on a window of the van in frames 138 to 140.</li>
+  <li>25 frames with two overlapping tracks remain after the duplicate-detection change. Their cause is not examined.</li>
+  <li>HOTA is a re-implementation of TrackEval. It gives the same values as the <code>trackers</code> evaluator (TrackEval parity) on the checked outputs (11.6).</li>
+  <li>With default settings the tracker is weaker than library ByteTrack and BoT-SORT on MOT17 val (11.5). The cause is the low-quality match handling and the ImageNet re-ID.</li>
   <li>Ids are unique per stream only.</li>
   <li>When several optimal assignments exist, the GPU solver can choose a different one than lapjv. The total cost is the same.</li>
   <li>The GPU cascade always runs the ORU branch, masked per slot.</li>
@@ -811,6 +918,8 @@ for r in pipe.run():                      # one StreamResult per stream
 <ul>
   <li><b>Ultralytics YOLO26 and the <code>ultralytics</code> package: AGPL-3.0.</b> Software that distributes or serves this tracker with the Ultralytics detector gets AGPL obligations.</li>
   <li>torchvision ResNet-18 weights: BSD-3-Clause.</li>
+  <li>MOT17 frames and annotations: CC BY-NC-SA 3.0. This manual has no MOT17 images.</li>
+  <li><a href="https://github.com/roboflow/trackers">roboflow <code>trackers</code></a> library 2.7.1, <a href="https://github.com/roboflow/trackers">https://github.com/roboflow/trackers</a> (comparison and evaluator only, not a dependency): <a href="https://github.com/roboflow/trackers/blob/develop/LICENSE">Apache-2.0</a>.</li>
   <li>The synthetic clips use person cut-outs from Ultralytics <code>bus.jpg</code> and <code>zidane.jpg</code> (AGPL-3.0 package assets).</li>
   <li>The tracker code: Apache-2.0 (<code>LICENSE</code>). The file <code>NOTICE</code> lists the third-party material and its terms.</li>
 </ul>
