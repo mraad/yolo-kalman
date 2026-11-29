@@ -5,8 +5,8 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 img = root / "docs/img"
 src = (root / "docs/index.src.html").read_text()
-a = json.loads((root / "results/bench/bench_dedup_gpu_hungarian.json").read_text())
-b = json.loads((root / "results/bench/bench_dedup_lapjv.json").read_text())
+a = json.loads((root / "results/bench/bench_lqreid_gpu_hungarian.json").read_text())
+b = json.loads((root / "results/bench/bench_lqreid_lapjv.json").read_text())
 assert [r["streams"] for r in a] == [r["streams"] for r in b]
 
 # chart: grouped bars, y 0..6000

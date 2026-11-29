@@ -124,3 +124,6 @@ Decisions (made unattended):
     MOT17 47.5 HOTA (IDSW 242), 25/25 tests, eval_synth full 13/13 (GPU = lapjv table), no-re-ID unchanged,
     real clips 552 ids / 1,583 frag (results/real_lqreid); default still 1.4 below library ByteTrack
 - [ ] proper re-ID weights (person re-ID model instead of ImageNet ResNet-18) before trusting S4 on real crowds
+- [x] throughput re-run after the low-quality change (2026-11-29): bench.py lost "done" messages
+  ("all workers exited but results are missing") -> start barrier for workers; results/bench/bench_lqreid_*.json:
+  5,749 fps at 32 streams (was 5,751), lapjv 3,863; README, manual, CLAUDE.md updated

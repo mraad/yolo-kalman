@@ -22,7 +22,7 @@ REQUIRE_E2E=1 ./run.sh -m pytest -rs -q               # all tests
 python3 docs/build_docs.py                            # docs/index.src.html -> docs/index.html
 ```
 No linter configured. Edit `docs/index.src.html`, never the generated `docs/index.html`; the build
-reads `results/bench/bench_dedup_{gpu_hungarian,lapjv}.json` and `results/mot17_1280/metrics.json`.
+reads `results/bench/bench_lqreid_{gpu_hungarian,lapjv}.json` and `results/mot17_1280/metrics.json`.
 
 ## Run things through `./run.sh`
 - `./run.sh <script.py | -m pytest ...>` = `.venv/bin/python -I` with **LD_LIBRARY_PATH unset**.
@@ -71,7 +71,8 @@ reads `results/bench/bench_dedup_{gpu_hungarian,lapjv}.json` and `results/mot17_
 - Unit tests use `compile=False` (inductor compile ~30 s per new shape; cached in /tmp afterwards).
 - NvDecSource.read syncs after the copy out of the decoder pool: the reader thread never syncs otherwise
   and the decoder recycles surfaces (corrupted frames without it). Keep it.
-- bench workers must `q.close(); q.join_thread()` before exiting (lost "done" message = parent hang).
+- bench workers must `q.close(); q.join_thread()` before exiting (lost "done" message = parent hang), and
+  wait on the `go` start barrier (runs last ~1 s; without it a fast worker's "done" was dropped and fps assumed overlap).
 - Pipeline output is not bit-deterministic run to run (detector/embedding numerics); compare solvers
   with recorded-input replays (`scratch/real_replay.py`), not two pipeline runs.
 - First tracker construction per new [S] shape compiles ~30-60 s; warm the cache with
