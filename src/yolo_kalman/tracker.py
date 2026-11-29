@@ -80,10 +80,10 @@ class TrackerConfig:
     # low-quality observations (score < high_thresh, or box abruptly shrinks = partial occlusion):
     # inflate R, and do not use them as OC-SORT "observations" (snapshot / last_obs / OCM history)
     low_quality_r_scale: float = 1e4
-    # ... position R scale when embeddings are given: re-ID bridges the occlusion, and 1e4 froze crowded true
-    # objects whose boxes fluctuate (MOT17 val 736x1280: 43.6 -> 47.5 HOTA, docs/TRACKERS.md). Without re-ID,
-    # bar occlusions need the 1e4 (tests/test_synthetic.py::test_full_occlusion_gaps_batched[motion-only])
-    low_quality_r_scale_reid: float = 1.0
+    # ... position R scale when embeddings are given. 1 suits crowds (MOT17 val 736x1280: 43.6 -> 47.5 HOTA) but
+    # lets tracks follow the partial boxes of objects behind a large occluder: 4 of 5 parked cars swapped ids in
+    # the README van clip (frames 77-181, recorded-input replay). Default 1e4 = same as without re-ID.
+    low_quality_r_scale_reid: float = 1e4
     shape_change_ratio: float = 0.9    # min det size / reference size (w and h) for a trusted obs
     size_ema: float = 0.9              # reference size = slow EMA over trusted observations (resists
                                        # gradual erosion of the box as an object slides behind an occluder)
