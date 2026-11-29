@@ -20,6 +20,8 @@ REQUIRE_E2E=1 ./run.sh -m pytest -rs -q               # all tests
 ./run.sh scripts/bench.py --streams 1 4 8 16 32 --gpus 0 1 --frames 1200 --repeats 3 --assign gpu_hungarian
 ./run.sh scripts/bench_table.py "<tag>"               # results/bench/bench_<tag>*.json -> table.md
 python3 docs/build_docs.py                            # docs/index.src.html -> docs/index.html
+python3 scripts/render_docs_media.py --real results/real --synth results/synth   # docs/img from overlay videos (ffmpeg)
+# MOT17 / roboflow trackers (separate venv, manual 9.10): scratch/eval_mot17.py, compare_trackers.py, cmc_mot17.py
 ```
 No linter configured. Edit `docs/index.src.html`, never the generated `docs/index.html`; the build
 reads `results/bench/bench_lqreid_{gpu_hungarian,lapjv}.json` and `results/mot17_1280/metrics.json`.

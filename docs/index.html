@@ -151,7 +151,7 @@ html { scroll-behavior: smooth; }
   <h1>yolo-kalman: GPU multi-object tracker</h1>
   <p class="lede">The tracker finds objects in video and gives each object a track id. The id stays the same when the object goes fully behind an obstacle and comes back. All steps run on the GPU.</p>
   <p class="meta">Code state of 2026-11-27, after the audit fixes and the duplicate-detection fix. Test host: 2 × NVIDIA RTX PRO 6000 Blackwell (96 GB), CUDA 13.2 driver.</p>
-  <p class="meta">Last updated: 2026-11-28. Adds the MOT17 evaluation and the comparison with the <a href="https://github.com/roboflow/trackers">roboflow <code>trackers</code></a> library.</p>
+  <p class="meta">Last updated: 2026-11-29. Adds the MOT17 evaluation, the camera motion compensation measurement, the media procedure, and the comparison with the <a href="https://github.com/roboflow/trackers">roboflow <code>trackers</code></a> library.</p>
   <div class="facts" role="list">
     <div class="fact" role="listitem"><b>13 / 13</b><span>full occlusions with the same id (synthetic clips, gaps up to 157 frames)</span></div>
     <div class="fact" role="listitem"><b>0</b><span>ID switches on the synthetic clips</span></div>
@@ -732,6 +732,24 @@ for a in frames annotations public-detections; do curl -sSfL -o val-$a.zip $B/mo
   <li>Read <code>results/compare_trackers.md</code>.</li>
 </ol>
 
+<h3><span class="num">9.12</span>Measure camera motion compensation</h3>
+<ol class="steps">
+  <li>Do 9.10 first. The script needs the MOT17 frames and the cached detections in <code>results/mot17_1280/dets/</code>.</li>
+  <li>Run the measurement. It runs library BoT-SORT and OC-SORT with CMC off and on.<pre><code>/tmp/tv/bin/python -I scratch/cmc_mot17.py</code></pre></li>
+  <li>Read <code>results/mot17_1280/cmc.md</code>.</li>
+</ol>
+
+<h3><span class="num">9.13</span>Re-render the README animation and the figures</h3>
+<ol class="steps">
+  <li>On the GPU host, write overlay videos of the 4 source clips. The clip names are in <code>scripts/render_docs_media.py</code>.<pre><code>./run.sh scripts/track.py clips/Inbound_B_Branch_train__March_2021.webm clips/Traffic_on_Slovenska_street.webm \
+    clips/Starling_bathing_one_sparrow_eating_two_doves_walking_around.webm \
+    clips/Soundscapes_of_Norrk_ping__4____Train_station.webm --out results/real --overlay</code></pre></li>
+  <li>Write the synthetic overlay videos.<pre><code>./run.sh scripts/eval_synth.py --overlay</code></pre></li>
+  <li>Cut the animation and the figures into <code>docs/img/</code>. This step needs ffmpeg.<pre><code>python3 scripts/render_docs_media.py --real results/real --synth results/synth</code></pre></li>
+  <li>Examine the ids in every caption. The pipeline is not bit-deterministic, so ids can change between runs.</li>
+  <li>Build the manual.<pre><code>python3 docs/build_docs.py</code></pre></li>
+</ol>
+
 <!-- ======================================================================= -->
 <h2 id="config"><span class="num">10</span>Configuration</h2>
 <h3><span class="num">10.1</span><code>TrackerConfig</code> (tracker.py)</h3>
@@ -980,6 +998,22 @@ for a in frames annotations public-detections; do curl -sSfL -o val-$a.zip $B/mo
   <li>BoT-SORT with re-ID gives the same result as without re-ID. It uses appearance only when IoU ≥ 0.5, so it cannot bridge a gap.</li>
   <li>The synthetic scenes test the cases this tracker was made for. 11.5 shows the result on real crowded footage.</li>
 </ul>
+<h3><span class="num">11.7</span>Camera motion compensation</h3>
+<p>This tracker has no camera motion compensation (CMC). Procedure 9.12 measured CMC with the library trackers on MOT17 val, with the same detections. HOTA (%):</p>
+<div class="tbl"><table>
+<thead><tr><th>Tracker</th><th class="n">static 02 / 04 / 09</th><th class="n">moving 05 / 10 / 11 / 13</th><th class="n">combined</th><th class="n">IDSW</th></tr></thead>
+<tbody>
+<tr><td>library BoT-SORT, CMC off</td><td class="n">34.6 / 51.6 / 53.7</td><td class="n">48.0 / 45.9 / 51.7 / 45.4</td><td class="n">48.0</td><td class="n">138</td></tr>
+<tr><td>library BoT-SORT, CMC on</td><td class="n">34.6 / 51.6 / 53.7</td><td class="n">48.6 / 48.8 / 50.5 / 48.8</td><td class="n">48.5</td><td class="n">111</td></tr>
+<tr><td>library OC-SORT, CMC off</td><td class="n">32.5 / 44.0 / 53.1</td><td class="n">44.3 / 43.9 / 52.2 / 39.7</td><td class="n">43.4</td><td class="n">131</td></tr>
+<tr><td>library OC-SORT, CMC on</td><td class="n">31.6 / 44.0 / 53.3</td><td class="n">44.7 / 45.4 / 49.1 / 44.9</td><td class="n">43.5</td><td class="n">104</td></tr>
+</tbody></table></div>
+<ul>
+  <li>The combined gain is small: 0.5 and 0.1 HOTA points. IDSW goes down by 20 %.</li>
+  <li>On moving-camera sequences the change is −3.1 to +5.2 points. MOT17-13 gains the most, MOT17-11 loses.</li>
+  <li>The library estimate takes 2.8 ms of CPU time per 854×480 frame. At 5,749 fps this needs about 16 CPU cores. A port needs a GPU estimator. It is not done.</li>
+</ul>
+
 <p>Metric check: on 6 outputs, the HOTA, IDF1, MOTA and IDSW of <code>metrics.py</code> are equal to the values of the <code>trackers</code> evaluator to 4 decimals.</p>
 
 <!-- ======================================================================= -->
@@ -1010,6 +1044,7 @@ for a in frames annotations public-detections; do curl -sSfL -o val-$a.zip $B/mo
   <li>25 frames with two overlapping tracks remain after the duplicate-detection change. Their cause is not examined.</li>
   <li>HOTA is a re-implementation of TrackEval. It gives the same values as the <code>trackers</code> evaluator (TrackEval parity) on the checked outputs (11.6).</li>
   <li>With default settings the tracker is weaker than library ByteTrack and BoT-SORT on MOT17 val (11.5). The cause is the low-quality match handling and the ImageNet re-ID. The crowd option (<code>low_quality_r_scale_reid</code> = 1) closes most of the gap but can swap ids behind large occluders.</li>
+  <li>No camera motion compensation (11.7). It gives a small gain on MOT17 and costs too much CPU time at the pipeline frame rate.</li>
   <li>Ids are unique per stream only.</li>
   <li>When several optimal assignments exist, the GPU solver can choose a different one than lapjv. The total cost is the same.</li>
   <li>The GPU cascade always runs the ORU branch, masked per slot.</li>
