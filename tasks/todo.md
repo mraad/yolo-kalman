@@ -109,8 +109,10 @@ Decisions (made unattended):
   BoT-SORT(+reid)/C-BIoU/McByte; results/compare_trackers.md, findings docs/TRACKERS.md
 - [x] verdict: do not replace (ours HOTA 0.906 vs best library 0.839, OC-SORT 8 s buffer; CPU per-stream API
   breaks the batched GPU design); trackers.eval matches metrics.py to 4 decimals
-- [ ] decide: port CMC (per-stream affine on KF state) only if real clips show camera motion
-- [ ] optional: run library trackers on recorded real detections (scratch/real_replay.py) on the GPU host
+- [x] CMC decided (2026-11-29): not ported. MOT17 val with library BoT-SORT/OC-SORT: combined +0.5/+0.1 HOTA,
+  IDSW -20 %, moving sequences -3.1..+5.2; CPU estimate 2.8 ms/frame at 480p (~16 cores at 5,749 fps), GPU port too
+  costly for the gain (scratch/cmc_mot17.py, results/mot17_1280/cmc.md, docs/TRACKERS.md)
+- [x] closed (2026-11-29, superseded): library trackers on recorded real detections; MOT17 val compares them with ground truth (docs/TRACKERS.md), the 12 clips have none
 - [x] MOT17 val (2,652 frames) with own detector + tracker on Mac mps: scratch/eval_mot17.py, results/mot17*,
   docs/TRACKERS.md. Defaults lose to library ByteTrack/BoT-SORT (43.6 vs 48.9 HOTA at 736x1280);
   low_quality_r_scale=1 + no re-ID + no gate -> 51.1 (beats all, tuned on val = optimistic)
