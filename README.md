@@ -195,7 +195,7 @@ python3 scripts/render_docs_media.py --real results/real --synth results/synth  
 python3 docs/build_docs.py                             # manual: docs/index.src.html -> docs/index.html
 ```
 MOT17 val, library comparison and CMC measurement run in a separate venv with roboflow/trackers
-(`scratch/eval_mot17.py`, `scratch/compare_trackers.py`, `scratch/cmc_mot17.py`; manual procedures 9.10–9.11).
+(`scratch/eval_mot17.py`, `scratch/compare_trackers.py`, `scratch/cmc_mot17.py`; manual procedures 9.10–9.12).
 `run.sh` = `.venv/bin/python -I` with `LD_LIBRARY_PATH` unset. The host path puts cuDNN 9.20 ahead of
 the venv's 9.24, which breaks every conv.
 
