@@ -190,8 +190,12 @@ REQUIRE_E2E=1 ./run.sh -m pytest -rs -q               # 25 tests (KF, solver vs 
 ./run.sh scripts/eval_synth.py --overlay               # HOTA/IDF1/IDSW + ablations -> results/synth (--assign lapjv)
 ./run.sh scripts/track.py clips/*.webm --out results/real --overlay   # all clips as parallel streams
 ./run.sh scripts/bench.py --streams 1 4 8 16 32 --gpus 0 1 --frames 1200 --repeats 3 --assign gpu_hungarian  # or --assign lapjv
-./run.sh scripts/bench_table.py "audit_gpu_hungarian"      # markdown table from results/bench/bench_<tag>*.json
+./run.sh scripts/bench_table.py "lqreid_gpu_hungarian"     # markdown table from results/bench/bench_<tag>*.json
+python3 scripts/render_docs_media.py --real results/real --synth results/synth   # README GIF + manual figures (needs ffmpeg)
+python3 docs/build_docs.py                             # manual: docs/index.src.html -> docs/index.html
 ```
+MOT17 val, library comparison and CMC measurement run in a separate venv with roboflow/trackers
+(`scratch/eval_mot17.py`, `scratch/compare_trackers.py`, `scratch/cmc_mot17.py`; manual procedures 9.10–9.11).
 `run.sh` = `.venv/bin/python -I` with `LD_LIBRARY_PATH` unset. The host path puts cuDNN 9.20 ahead of
 the venv's 9.24, which breaks every conv.
 
@@ -428,6 +432,9 @@ but I have not proven the root cause.
   leaves, car 12's box comes back 58–79% on the van's rear side for frames 137–139, then slides onto the car.
 * HOTA is a re-implementation, not TrackEval itself. It matches the TrackEval-parity evaluator of
   roboflow/trackers to 4 decimals on the checked outputs.
+* No camera motion compensation. Measured with the library trackers on MOT17 val (`scratch/cmc_mot17.py`):
+  +0.5 HOTA combined, ID switches −20 %, −3.1 to +5.2 HOTA on moving-camera sequences, at 2.8 ms of CPU per
+  480p frame (~16 cores at 5,749 fps). Not ported; see [docs/TRACKERS.md](docs/TRACKERS.md).
 * Ids are unique per stream, not globally.
 * GPU Hungarian: exactness is tested in total cost against scipy and lapjv (random and edge-case
   problems) and by frame-identical tracker output against the lapjv path. Where several optimal
