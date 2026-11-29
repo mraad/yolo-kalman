@@ -65,6 +65,9 @@ reads `results/bench/bench_lqreid_{gpu_hungarian,lapjv}.json` and `results/mot17
   the legacy stream invalidate captures); capture uses `capture_error_mode="thread_local"`.
 - Anything inside `_pre_core/_post_impl` must be shape-static, sync-free (no `.item()`, no
   `nonzero`, `cholesky_ex` not `cholesky`), and must not create CPU tensors (inductor + graphs).
+- Changing tracker defaults → also replay recorded inputs of the README GIF clip (Inbound B Branch, frames
+  77-181) with old and new settings and compare ids per car: synthetic tests, MOT17 and id counts missed a
+  4-car swap there (`low_quality_r_scale_reid=1`, reverted).
 - Changing tracker GPU code → run `tests/test_synthetic.py::test_cuda_graph_compiled_matches_eager`
   (both assign modes) and `test_gpu_hungarian_cascade_matches_lapjv`.
 - KF uses element-wise block formulas (no batched 8x8 matmuls) so inductor fuses it; keep it that way.

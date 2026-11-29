@@ -161,6 +161,8 @@ def main():
         "ours no-reid": lambda: run_ours(dets, fps, TrackerConfig(**base, use_appearance=False), False),
         "ours ByteTrack-like": lambda: run_ours(dets, fps, TrackerConfig(
             **base, use_appearance=False, use_oru=False, ocm_weight=0.0, ocr_max_gap=0, lost_buffer_s=1.0), False),
+        # optional crowd setting: position R not inflated with re-ID (swaps ids behind large occluders, see tracker.py)
+        "ours crowd": lambda: run_ours(dets, fps, TrackerConfig(**base, low_quality_r_scale_reid=1.0), True),
         # chosen on this val split (optimistic): low-quality R inflation off, no re-ID, no Mahalanobis gate
         "ours tuned": lambda: run_ours(dets, fps, TrackerConfig(
             **base, low_quality_r_scale=1.0, low_quality_size_r_scale=1.0, use_appearance=False, gate_chi2=1e9), False),

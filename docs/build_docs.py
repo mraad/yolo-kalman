@@ -46,7 +46,7 @@ for ra, rb in zip(a, b):
 # MOT17 val HOTA, horizontal bars (results/mot17_1280/metrics.json from scratch/eval_mot17.py)
 m = json.loads((root / "results/mot17_1280/metrics.json").read_text())
 order = [("ours", "ours, default settings"), ("ours no-reid", "ours, no re-ID"), ("ours ByteTrack-like", "ours, ByteTrack-like"),
-         ("ours tuned", "ours, 3 settings changed"), ("lib ByteTrack", "library ByteTrack"),
+         ("ours crowd", "ours, crowd option"), ("ours tuned", "ours, 3 settings changed"), ("lib ByteTrack", "library ByteTrack"),
          ("lib BoTSORT", "library BoT-SORT"), ("lib OCSORT", "library OC-SORT")]
 W2, L2, rh, xmax = 640, 190, 30, 60
 x2 = lambda v: L2 + v / xmax * (W2 - L2 - 50)

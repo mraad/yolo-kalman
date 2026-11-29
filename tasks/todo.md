@@ -115,14 +115,16 @@ Decisions (made unattended):
   docs/TRACKERS.md. Defaults lose to library ByteTrack/BoT-SORT (43.6 vs 48.9 HOTA at 736x1280);
   low_quality_r_scale=1 + no re-ID + no gate -> 51.1 (beats all, tuned on val = optimistic)
 - [x] TorchYolo / AppearanceEncoder accept a device string (cpu/mps) like MultiStreamTracker
-- [x] low-quality R inflation default (2026-11-29): first two trials reverted, third kept:
+- [x] low-quality R inflation default (2026-11-29): all three trials reverted; default stays 1e4:
   - score limit only (`trusted_min_score` 0.1): MOT17 736x1280 HOTA 43.6 -> 43.0, no gain
   - `low_quality_r_scale=1`: MOT17 43.6 -> 47.5 (IDSW 428 -> 242), eval_synth full 13/13, real clips ids 590 -> 550,
     frag 2902 -> 1592; but tests/test_synthetic.py::test_full_occlusion_gaps_batched[motion-only] fails and the
     eval_synth "no re-ID" variant drops to 0/3 on every gap -> without re-ID the bar occlusion needs the R inflation
-  - kept: `low_quality_r_scale_reid=1` (position R not inflated when embeddings are given, 1e4 otherwise):
+  - merged (PR #7) then reverted to an option: `low_quality_r_scale_reid=1` (position R not inflated with re-ID):
     MOT17 47.5 HOTA (IDSW 242), 25/25 tests, eval_synth full 13/13 (GPU = lapjv table), no-re-ID unchanged,
-    real clips 552 ids / 1,583 frag (results/real_lqreid); default still 1.4 below library ByteTrack
+    real clips 552 ids / 1,583 frag (results/real_lqreid), 1.4 below library ByteTrack;
+    but it swapped 4 of 5 parked-car ids behind the van in the README GIF clip (recorded-input replay) ->
+    default back to 1e4; option kept (`ours crowd` in eval_mot17.py); media re-rendered (scripts/render_docs_media.py)
 - [ ] proper re-ID weights (person re-ID model instead of ImageNet ResNet-18) before trusting S4 on real crowds
 - [x] throughput re-run after the low-quality change (2026-11-29): bench.py lost "done" messages
   ("all workers exited but results are missing") -> start barrier for workers; results/bench/bench_lqreid_*.json:

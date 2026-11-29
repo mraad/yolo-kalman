@@ -26,10 +26,11 @@ streams:
 * **Lost-track buffer**: tracks coast on the KF prediction for `lost_buffer_s` (default 8 s), with size
   velocity frozen while lost.
 * **Partial-occlusion handling** (needed to make the full-occlusion cases work with a real detector):
-  a box much smaller than the track's slow-EMA reference size is a *low-quality* observation. Its size
-  does not update the track (size R×1e4, no size velocity), and it is not used as an OC-SORT observation.
-  Without re-ID embeddings the position R is also ×1e4, so the track coasts; with re-ID the position
-  still follows the box (`low_quality_r_scale_reid=1`; MOT17 val +3.9 HOTA, see below).
+  a box much smaller than the track's slow-EMA reference size is a *low-quality* observation. The
+  track coasts through it (R×1e4, no size velocity), and it is not used as an OC-SORT observation.
+  Option `low_quality_r_scale_reid=1` keeps the position R normal when re-ID embeddings are given:
+  +3.9 HOTA on MOT17 val, but it swapped 4 of 5 parked-car ids behind the van in the GIF clip, so
+  it is not the default (see MOT17 val below).
 * **Appearance re-ID**: torchvision ResNet-18 (ImageNet) on RoI-aligned 128×64 crops taken straight from
   the decoded CUDA frames, giving 512-d features with a dynamic EMA per track. **Choice:** OSNet/torchreid
   weights are person-only (we also track vehicles/animals), distributed via Google Drive, and torchreid
@@ -210,21 +211,21 @@ the full occlusion?
 
 | variant | clip | HOTA | AssA | DetA | IDF1 | MOTA | IDSW | frag | GT ids | pred ids | same id after full occlusion (1 s later / immediately) |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| full (BYTE+OC-SORT+re-ID) | synth_gap010 | 0.862 | 0.864 | 0.860 | 0.962 | 0.924 | 0 | 5 | 3 | 3 | 3/3 / 3/3 |
-| full (BYTE+OC-SORT+re-ID) | synth_gap030 | 0.853 | 0.855 | 0.851 | 0.956 | 0.913 | 0 | 5 | 3 | 3 | 3/3 / 3/3 |
-| full (BYTE+OC-SORT+re-ID) | synth_gap060 | 0.843 | 0.845 | 0.841 | 0.959 | 0.920 | 0 | 5 | 3 | 3 | 3/3 / 3/3 |
-| full (BYTE+OC-SORT+re-ID) | synth_gap120 | 0.851 | 0.852 | 0.851 | 0.958 | 0.917 | 0 | 3 | 3 | 3 | 3/3 / 3/3 |
-| full (BYTE+OC-SORT+re-ID) | synth_crossing | 0.910 | 0.918 | 0.903 | 0.972 | 0.946 | 0 | 3 | 4 | 4 | 1/1 / 1/1 |
+| full (BYTE+OC-SORT+re-ID) | synth_gap010 | 0.873 | 0.879 | 0.868 | 0.949 | 0.900 | 0 | 5 | 3 | 3 | 3/3 / 3/3 |
+| full (BYTE+OC-SORT+re-ID) | synth_gap030 | 0.863 | 0.869 | 0.857 | 0.944 | 0.889 | 0 | 5 | 3 | 3 | 3/3 / 3/3 |
+| full (BYTE+OC-SORT+re-ID) | synth_gap060 | 0.854 | 0.860 | 0.849 | 0.944 | 0.891 | 0 | 6 | 3 | 3 | 3/3 / 3/3 |
+| full (BYTE+OC-SORT+re-ID) | synth_gap120 | 0.875 | 0.876 | 0.875 | 0.965 | 0.931 | 0 | 4 | 3 | 3 | 3/3 / 3/3 |
+| full (BYTE+OC-SORT+re-ID) | synth_crossing | 0.883 | 0.900 | 0.866 | 0.946 | 0.896 | 0 | 3 | 4 | 4 | 1/1 / 1/1 |
 | no re-ID | synth_gap010 | 0.873 | 0.879 | 0.868 | 0.949 | 0.900 | 0 | 5 | 3 | 3 | 3/3 / 3/3 |
 | no re-ID | synth_gap030 | 0.799 | 0.745 | 0.857 | 0.845 | 0.885 | 1 | 5 | 3 | 4 | 2/3 / 2/3 |
 | no re-ID | synth_gap060 | 0.655 | 0.485 | 0.884 | 0.618 | 0.931 | 5 | 4 | 3 | 6 | 0/3 / 0/3 |
 | no re-ID | synth_gap120 | 0.637 | 0.462 | 0.878 | 0.568 | 0.928 | 3 | 4 | 3 | 6 | 0/3 / 0/3 |
 | no re-ID | synth_crossing | 0.864 | 0.849 | 0.879 | 0.880 | 0.902 | 1 | 3 | 4 | 5 | 1/1 / 1/1 |
-| no ORU/OCM/OCR | synth_gap010 | 0.811 | 0.750 | 0.877 | 0.825 | 0.936 | 1 | 6 | 3 | 4 | 3/3 / 3/3 |
-| no ORU/OCM/OCR | synth_gap030 | 0.804 | 0.744 | 0.868 | 0.822 | 0.926 | 1 | 6 | 3 | 4 | 3/3 / 3/3 |
-| no ORU/OCM/OCR | synth_gap060 | 0.794 | 0.738 | 0.854 | 0.835 | 0.917 | 1 | 6 | 3 | 4 | 2/3 / 3/3 |
-| no ORU/OCM/OCR | synth_gap120 | 0.851 | 0.852 | 0.851 | 0.958 | 0.917 | 0 | 3 | 3 | 3 | 3/3 / 3/3 |
-| no ORU/OCM/OCR | synth_crossing | 0.923 | 0.927 | 0.920 | 0.969 | 0.943 | 2 | 2 | 4 | 5 | 1/1 / 1/1 |
+| no ORU/OCM/OCR | synth_gap010 | 0.839 | 0.775 | 0.908 | 0.829 | 0.949 | 1 | 6 | 3 | 4 | 3/3 / 3/3 |
+| no ORU/OCM/OCR | synth_gap030 | 0.832 | 0.770 | 0.900 | 0.830 | 0.943 | 1 | 7 | 3 | 4 | 3/3 / 3/3 |
+| no ORU/OCM/OCR | synth_gap060 | 0.840 | 0.848 | 0.833 | 0.938 | 0.879 | 0 | 6 | 3 | 3 | 3/3 / 3/3 |
+| no ORU/OCM/OCR | synth_gap120 | 0.876 | 0.876 | 0.875 | 0.965 | 0.931 | 0 | 4 | 3 | 3 | 3/3 / 3/3 |
+| no ORU/OCM/OCR | synth_crossing | 0.920 | 0.923 | 0.916 | 0.970 | 0.945 | 2 | 2 | 4 | 5 | 1/1 / 1/1 |
 | ByteTrack-like (1 s buffer, no OC-SORT, no re-ID) | synth_gap010 | 0.831 | 0.761 | 0.906 | 0.860 | 0.942 | 3 | 6 | 3 | 5 | 2/3 / 2/3 |
 | ByteTrack-like (1 s buffer, no OC-SORT, no re-ID) | synth_gap030 | 0.679 | 0.512 | 0.899 | 0.653 | 0.936 | 5 | 6 | 3 | 7 | 0/3 / 0/3 |
 | ByteTrack-like (1 s buffer, no OC-SORT, no re-ID) | synth_gap060 | 0.653 | 0.483 | 0.884 | 0.618 | 0.927 | 5 | 6 | 3 | 7 | 0/3 / 0/3 |
@@ -253,25 +254,24 @@ number of times a track id disappears and later reappears. With re-ID many more 
 under their old id*, so fragmentations go **up** while the number of ids goes **down**. Without ground
 truth I cannot rule out that some of the extra re-acquisitions are wrong merges; that is unverified.
 Overlays with ids and trails: `results/real/*_tracks.mp4` and `results/demo/` (not in git). The "full"
-columns are from `results/real_lqreid` (2026-11-29 defaults; before: 590 ids, 458 re-appearances,
-2,902 fragmentations in `results/real_dedup`); the no-re-ID columns are from `results/real_noreid_dedup`
-(that path is unchanged).
+columns are from `results/real_default` (re-run 2026-11-29; `results/real_dedup`, the run before, gave
+590 ids / 458 re-appearances: run-to-run spread); the no-re-ID columns are from `results/real_noreid_dedup`.
 
 | clip | licence | frames | ids (full) | ids (no re-ID) | ids ≥1 s (full / no re-ID) | fragmentations (full / no re-ID) | re-appear after ≥1 s gap (full / no re-ID) | max gap bridged (frames) |
 |---|---|---|---|---|---|---|---|---|
-| Calle_preciados.webm | CC BY-SA 3.0 | 456 | 37 | 39 | 22 / 36 | 84 / 69 | 30 / 22 | 112 |
-| Inbound_B_Branch_train__March_2021.webm | CC BY 2.0 | 2100 | 100 | 138 | 52 / 66 | 250 / 245 | 71 / 46 | 236 |
-| Lisboa_Carris__40267618395.webm | CC BY 2.0 | 225 | 17 | 20 | 13 / 12 | 24 / 23 | 3 / 2 | 158 |
-| London_United_LTZ1130_passing_House_of_Commons_i | CC BY 3.0 | 116 | 21 | 30 | 7 / 5 | 10 / 8 | 2 / 1 | 72 |
-| MD_355_and_MD_124_Gaithersburg_MD_2022_07_30_11_ | CC BY 4.0 | 1974 | 93 | 124 | 38 / 102 | 348 / 341 | 109 / 39 | 210 |
-| Roncesvalles_Ave_crossing_at_Galley_Ave__PXO_Typ | CC BY-SA 4.0 | 390 | 13 | 14 | 11 / 12 | 13 / 16 | 1 / 2 | 69 |
-| Soundscapes_of_Norrk_ping__1____Skvallertorget.w | CC BY 3.0 | 1702 | 65 | 104 | 41 / 55 | 174 / 166 | 44 / 18 | 236 |
-| Soundscapes_of_Norrk_ping__4____Train_station.we | CC BY 3.0 | 1994 | 51 | 86 | 33 / 50 | 138 / 124 | 48 / 17 | 223 |
-| Starling_bathing_one_sparrow_eating_two_doves_wa | CC BY 3.0 | 10540 | 25 | 37 | 12 / 17 | 197 / 155 | 37 / 21 | 415 |
-| Strassenbahn_Gmunden_in_der_Alois_Kaltenbruner_S | CC BY 3.0 | 3521 | 51 | 84 | 18 / 23 | 179 / 161 | 20 / 11 | 148 |
-| Traffic_on_Slovenska_street.webm | CC BY 3.0 | 1353 | 61 | 113 | 42 / 74 | 131 / 110 | 50 / 21 | 195 |
-| Traffic_on_Slovenska_street_2.webm | CC BY 3.0 | 466 | 18 | 32 | 14 / 17 | 35 / 54 | 10 / 10 | 80 |
-| **total** | | 24837 | **552** | 821 | | 1583 / 1472 | 425 / 210 | |
+| Calle_preciados.webm | CC BY-SA 3.0 | 456 | 39 | 39 | 21 / 36 | 148 / 69 | 27 / 22 | 138 |
+| Inbound_B_Branch_train__March_2021.webm | CC BY 2.0 | 2100 | 107 | 138 | 48 / 66 | 454 / 245 | 77 / 46 | 209 |
+| Lisboa_Carris__40267618395.webm | CC BY 2.0 | 225 | 18 | 20 | 12 / 12 | 36 / 23 | 3 / 2 | 158 |
+| London_United_LTZ1130_passing_House_of_Commons_i | CC BY 3.0 | 116 | 22 | 30 | 6 / 5 | 44 / 8 | 5 / 1 | 86 |
+| MD_355_and_MD_124_Gaithersburg_MD_2022_07_30_11_ | CC BY 4.0 | 1974 | 92 | 124 | 43 / 102 | 612 / 341 | 136 / 39 | 238 |
+| Roncesvalles_Ave_crossing_at_Galley_Ave__PXO_Typ | CC BY-SA 4.0 | 390 | 13 | 14 | 11 / 12 | 18 / 16 | 2 / 2 | 61 |
+| Soundscapes_of_Norrk_ping__1____Skvallertorget.w | CC BY 3.0 | 1702 | 79 | 104 | 40 / 55 | 328 / 166 | 48 / 18 | 214 |
+| Soundscapes_of_Norrk_ping__4____Train_station.we | CC BY 3.0 | 1994 | 60 | 86 | 31 / 50 | 315 / 124 | 51 / 17 | 232 |
+| Starling_bathing_one_sparrow_eating_two_doves_wa | CC BY 3.0 | 10540 | 24 | 37 | 13 / 17 | 218 / 155 | 41 / 21 | 434 |
+| Strassenbahn_Gmunden_in_der_Alois_Kaltenbruner_S | CC BY 3.0 | 3521 | 52 | 84 | 19 / 23 | 259 / 161 | 21 / 11 | 174 |
+| Traffic_on_Slovenska_street.webm | CC BY 3.0 | 1353 | 71 | 113 | 44 / 74 | 324 / 110 | 70 / 21 | 199 |
+| Traffic_on_Slovenska_street_2.webm | CC BY 3.0 | 466 | 22 | 32 | 15 / 17 | 77 / 54 | 12 / 10 | 77 |
+| **total** | | 24837 | **599** | 821 | | 2833 / 1472 | 493 / 210 | |
 
 **GPU Hungarian vs lapjv on real data.** I recorded the tracker inputs of 300 frames × 12 clips once and
 replayed the identical inputs through both trackers (`scratch/real_replay.py`,
@@ -286,8 +286,8 @@ before the duplicate fix): lapjv 619 / 601 ids in two runs (509 / 504 re-acquisi
 ids (520 / 508). The spread between runs of the *same* solver is as large as the difference between
 solvers.
 
-Tracker counters for the full run: 3,093 ORU re-updates, 349 appearance re-IDs (S4), 414 OCR
-matches, 156 young-track id recoveries, 0 dropped detections, 0 slot overflows.
+Tracker counters for the full run: 3,153 ORU re-updates, 1,156 appearance re-IDs (S4), 717 OCR
+matches, 191 young-track id recoveries, 0 dropped detections, 0 slot overflows.
 
 ### MOT17 val (real footage with ground truth)
 MOT17 val half split (7 sequences, 2,652 frames), same YOLO26m detector and re-ID, scored with the
@@ -296,18 +296,19 @@ get the same detections (detector input 736×1280; `scratch/eval_mot17.py`, proc
 
 | tracker | HOTA | IDF1 | IDSW |
 |---|---|---|---|
-| this tracker, default settings | 47.5 | 54.5 | 242 |
-| this tracker, defaults before 2026-11-29 | 43.6 | 48.4 | 428 |
+| this tracker, default settings | 43.6 | 48.4 | 428 |
+| this tracker, `low_quality_r_scale_reid=1` | 47.5 | 54.5 | 242 |
 | library ByteTrack | 48.9 | 56.3 | 154 |
 | library BoT-SORT (no CMC) | 48.0 | 55.3 | 138 |
 | this tracker, 3 settings changed | 51.1 | 60.2 | 147 |
 
-**With default settings this tracker is still slightly below library ByteTrack (47.5 vs 48.9 HOTA) on
-crowded pedestrians.** The old defaults gave 43.6: every low-quality match (score < 0.5 or a shrinking
-box) multiplied the position R by 10⁴, so crowded true objects barely updated the KF. Since 2026-11-29
-this applies only when no re-ID embeddings are given (`low_quality_r_scale_reid=1`); without re-ID the
-full-occlusion cases still need it. The rest of the gap is the ImageNet ResNet-18 embeddings (wrong
-appearance matches in crowds). Turning re-ID, both low-quality scales and the gate off gives 51.1, but
+**With default settings this tracker is weaker than ByteTrack and BoT-SORT on crowded pedestrians.**
+Main cause: every low-quality match (score < 0.5 or a box that shrinks by more than 10%) multiplies the
+position R by 10⁴, so crowded true objects barely update the KF. The option `low_quality_r_scale_reid=1`
+turns that off when re-ID embeddings are given (47.5 HOTA), but on the GIF clip above it swapped 4 of
+5 parked-car ids behind the van (recorded-input replay), so the default keeps 10⁴: occlusion-robust ids
+are this tracker's purpose. The rest of the gap is the ImageNet ResNet-18 embeddings (wrong appearance
+matches in crowds). Turning re-ID, both low-quality scales and the gate off gives 51.1, but
 those settings were chosen on this val split (optimistic). Details: [docs/TRACKERS.md](docs/TRACKERS.md).
 
 ### Throughput (end-to-end: NVDEC → TRT → re-ID → tracker, no overlay)
@@ -419,8 +420,7 @@ but I have not proven the root cause.
 ## Not done / known limitations
 * No permissive replacement detector was built (time went into GPU throughput).
 * Real-clip quality is unverified without ground truth (id counts and fragmentations only). MOT17 val is
-  the only real footage with ground truth tested; the default settings are slightly below library
-  ByteTrack there (see MOT17 val above).
+  the only real footage with ground truth tested, and the default settings lose there (see MOT17 val above).
 * ResNet-18 ImageNet features are not a trained re-ID model. They work on the synthetic clips and
   noticeably reduce id counts on real clips, but similar-looking objects (same-colour cars) can be
   confused. The S4/recovery stages are gated by Mahalanobis distance and class group to limit this.
