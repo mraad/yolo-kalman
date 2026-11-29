@@ -424,8 +424,8 @@ but I have not proven the root cause.
 * ResNet-18 ImageNet features are not a trained re-ID model. They work on the synthetic clips and
   noticeably reduce id counts on real clips, but similar-looking objects (same-colour cars) can be
   confused. The S4/recovery stages are gated by Mahalanobis distance and class group to limit this.
-* A lost track can match the wrong object for a few frames. Example in the GIF at the top: car 11 sits
-  on a window of the van for frames 138–140 while the van hides the car.
+* A lost track can match the wrong object for a few frames. Example in the GIF at the top: when the van
+  leaves, car 12's box comes back 58–79% on the van's rear side for frames 137–139, then slides onto the car.
 * HOTA is a re-implementation, not TrackEval itself. It matches the TrackEval-parity evaluator of
   roboflow/trackers to 4 decimals on the checked outputs.
 * Ids are unique per stream, not globally.
