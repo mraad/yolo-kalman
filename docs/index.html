@@ -417,7 +417,7 @@ html { scroll-behavior: smooth; }
   <text x="120" y="140" text-anchor="middle">Kalman update</text>
   <text x="120" y="158" text-anchor="middle" class="t-sm">size reference: slow EMA</text>
   <text x="290" y="140" text-anchor="middle">low-quality match</text>
-  <text x="290" y="158" text-anchor="middle" class="t-sm">R × 10⁴, no size velocity</text>
+  <text x="290" y="158" text-anchor="middle" class="t-sm">size R × 10⁴, no size velocity</text>
   <text x="290" y="174" text-anchor="middle" class="t-sm">not an OC-SORT observation</text>
   <text x="510" y="140" text-anchor="middle">state LOST, coast</text>
   <text x="510" y="158" text-anchor="middle" class="t-sm">Kalman predict only, size frozen</text>
@@ -444,7 +444,8 @@ html { scroll-behavior: smooth; }
 <ul>
   <li>The tracker keeps a reference size for each track. The reference is a slow EMA (factor 0.9) of trusted box sizes.</li>
   <li>A match is <b>low quality</b> when the detection score is below 0.5, or when width or height is below 0.9 × the reference size or the predicted size.</li>
-  <li>A low-quality match multiplies the measurement noise R by 10⁴. The size velocity is set to zero.</li>
+  <li>A low-quality match multiplies the measurement noise R of the box size by 10⁴. The size velocity is set to zero.</li>
+  <li>If the step has no re-ID embeddings, the R of the position is also multiplied by 10⁴, so the track coasts. If the step has embeddings, the position still follows the box (<code>low_quality_r_scale_reid</code> = 1). Re-ID then bridges a full occlusion. On MOT17 val this gives 3.9 more HOTA points (11.5).</li>
   <li>A low-quality match does not change the last observation, the OCM history or the gap counter.</li>
 </ul>
 
@@ -489,7 +490,7 @@ html { scroll-behavior: smooth; }
 <tr><td>State x</td><td><code>[cx, cy, w, h, vcx, vcy, vw, vh]</code></td></tr>
 <tr><td>Measurement z</td><td><code>[cx, cy, w, h]</code></td></tr>
 <tr><td>Process noise Q</td><td>Standard deviation proportional to box w and h: 1/20 for position, 1/160 for velocity (BoT-SORT xywh filter).</td></tr>
-<tr><td>Measurement noise R</td><td>(w/20)², (h/20)², multiplied by (1 − score) (NSA Kalman filter). Low-quality matches: × 10⁴.</td></tr>
+<tr><td>Measurement noise R</td><td>(w/20)², (h/20)², multiplied by (1 − score) (NSA Kalman filter). Low-quality matches: × 10⁴ for the size; for the position only when the step has no embeddings.</td></tr>
 <tr><td>Initial covariance</td><td>2/20 · size for position, 10/160 · size for velocity.</td></tr>
 <tr><td>Multi-step predict</td><td><code>predict_dt</code>: exact F<sup>dt</sup> and Σ F<sup>j</sup> Q F<sup>jT</sup> in closed form. dt = 1 equals <code>predict</code>.</td></tr>
 <tr><td>Gating</td><td>Squared Mahalanobis distance d² of each detection to each track.</td></tr>
@@ -705,7 +706,7 @@ for a in frames annotations public-detections; do curl -sSfL -o val-$a.zip $B/mo
 <div class="tbl"><table>
 <thead><tr><th>Host</th><th><code>--device</code></th><th class="n">Step 6 time</th><th class="n">HOTA, ours, default settings (%)</th></tr></thead>
 <tbody>
-<tr><td>macOS, Apple MPS device</td><td><code>mps</code></td><td class="n">3 min 54 s</td><td class="n">43.6</td></tr>
+<tr><td>macOS, Apple MPS device</td><td><code>mps</code></td><td class="n">3 min 54 s</td><td class="n">43.6 (defaults of 2026-11-28)</td></tr>
 <tr><td>Linux, RTX PRO 6000 (CUDA)</td><td><code>0</code></td><td class="n">3 min 5 s</td><td class="n">43.5</td></tr>
 </tbody></table></div>
 <p>Detector numerics are not the same on MPS and CUDA. In the test, HOTA, DetA, IDF1 and MOTA differed by up to 0.3 points, and IDSW by up to 17. The tables in 11.5 come from the MPS run.</p>
@@ -755,6 +756,8 @@ for a in frames annotations public-detections; do curl -sSfL -o val-$a.zip $B/mo
 <tr><td><code>ocm_weight</code> / <code>ocm_delta</code></td><td class="n">0.2 / 3</td><td>OCM direction term weight and history length.</td></tr>
 <tr><td><code>use_oru</code> / <code>oru_max_steps</code></td><td class="n">True / 8</td><td>ORU on or off, and its number of virtual observations.</td></tr>
 <tr><td><code>freeze_size_when_lost</code></td><td class="n">True</td><td>Set the size velocity to zero while LOST.</td></tr>
+<tr><td><code>low_quality_r_scale</code> / <code>low_quality_r_scale_reid</code></td><td class="n">10⁴ / 1</td><td>R scale of the position for a low-quality match, without and with re-ID embeddings.</td></tr>
+<tr><td><code>low_quality_size_r_scale</code></td><td class="n">10⁴</td><td>R scale of the box size for a low-quality match.</td></tr>
 <tr><td><code>shape_change_ratio</code>, <code>size_ema</code></td><td class="n">0.9, 0.9</td><td>Low-quality test and reference-size EMA.</td></tr>
 <tr><td><code>class_aware</code>, <code>class_groups</code></td><td class="n">True</td><td>Match only inside a class group.</td></tr>
 <tr><td><code>max_tracks</code> / <code>max_dets</code></td><td class="n">160 / 160</td><td>Slots M and detections N per stream.</td></tr>
@@ -787,7 +790,7 @@ for a in frames annotations public-detections; do curl -sSfL -o val-$a.zip $B/mo
 <div class="tbl"><table>
 <thead><tr><th>Variant</th><th class="n">gap 10</th><th class="n">gap 30</th><th class="n">gap 60</th><th class="n">gap 120</th><th class="n">crossing</th><th class="n">ID switches (all clips)</th><th class="n">HOTA range</th></tr></thead>
 <tbody>
-<tr class="em"><td>full (BYTE + OC-SORT + re-ID)</td><td class="n">3/3</td><td class="n">3/3</td><td class="n">3/3</td><td class="n">3/3</td><td class="n">1/1</td><td class="n">0</td><td class="n">0.854–0.883</td></tr>
+<tr class="em"><td>full (BYTE + OC-SORT + re-ID)</td><td class="n">3/3</td><td class="n">3/3</td><td class="n">3/3</td><td class="n">3/3</td><td class="n">1/1</td><td class="n">0</td><td class="n">0.843–0.910</td></tr>
 <tr><td>no re-ID</td><td class="n">3/3</td><td class="n">2/3</td><td class="n">0/3</td><td class="n">0/3</td><td class="n">1/1</td><td class="n">10</td><td class="n">0.637–0.873</td></tr>
 <tr><td>no ORU / OCM / OCR</td><td class="n">3/3</td><td class="n">3/3</td><td class="n">3/3</td><td class="n">3/3</td><td class="n">1/1</td><td class="n">4</td><td class="n">0.832–0.919</td></tr>
 <tr><td>ByteTrack-like (1 s buffer, no OC-SORT, no re-ID)</td><td class="n">2/3</td><td class="n">0/3</td><td class="n">0/3</td><td class="n">0/3</td><td class="n">1/1</td><td class="n">20</td><td class="n">0.637–0.925</td></tr>
@@ -810,12 +813,13 @@ for a in frames annotations public-detections; do curl -sSfL -o val-$a.zip $B/mo
 <div class="tbl"><table>
 <thead><tr><th>Measure</th><th class="n">full</th><th class="n">no re-ID</th></tr></thead>
 <tbody>
-<tr><td>Unique ids, all 12 clips</td><td class="n">590</td><td class="n">821</td></tr>
-<tr><td>Objects seen again under their old id after a gap ≥ 1 s</td><td class="n">458</td><td class="n">210</td></tr>
-<tr><td>ORU re-updates / S4 re-IDs / OCR matches / id recoveries</td><td class="n">3,160 / 1,209 / 701 / 184</td><td class="n">–</td></tr>
+<tr><td>Unique ids, all 12 clips</td><td class="n">552</td><td class="n">821</td></tr>
+<tr><td>Objects seen again under their old id after a gap ≥ 1 s</td><td class="n">425</td><td class="n">210</td></tr>
+<tr><td>ORU re-updates / S4 re-IDs / OCR matches / id recoveries</td><td class="n">3,093 / 349 / 414 / 156</td><td class="n">–</td></tr>
 <tr><td>Dropped detections / slot overflows</td><td class="n">0 / 0</td><td class="n">–</td></tr>
 </tbody></table></div>
 <div class="caution"><b>Caution</b>These clips have no ground truth. Fewer ids can also come from wrong merges. The real-clip numbers show the behaviour, not the accuracy.</div>
+<p>The "full" column comes from <code>results/real_lqreid</code>, with the defaults of 2026-11-29 (6.1). With the earlier defaults the full tracker gave 590 ids, 458 objects seen again and 1,209 S4 re-IDs (<code>results/real_dedup</code>). The no-re-ID column did not change, because that path did not change.</p>
 <p>These runs include the duplicate-detection change (3.2). Before the change the full tracker gave 603 ids and 510 objects seen again, and no re-ID gave 833 and 237.</p>
 <p>Before the change, two full runs with the same solver gave 601 and 619 ids. The pipeline is not bit-identical from run to run, because the detector and embedding numerics change slightly. Solver comparisons on real data therefore use recorded inputs.</p>
 
@@ -897,13 +901,14 @@ for a in frames annotations public-detections; do curl -sSfL -o val-$a.zip $B/mo
 <div class="tbl"><table>
 <thead><tr><th>Tracker</th><th class="n">HOTA 384×640 (%)</th><th class="n">IDF1 (%)</th><th class="n">IDSW</th><th class="n">HOTA 736×1280 (%)</th><th class="n">IDF1 (%)</th><th class="n">IDSW</th></tr></thead>
 <tbody>
-<tr><td>ours, default settings</td><td class="n">34.6</td><td class="n">35.4</td><td class="n">263</td><td class="n">43.6</td><td class="n">48.4</td><td class="n">428</td></tr>
+<tr class="em"><td>ours, default settings</td><td class="n">38.1</td><td class="n">39.4</td><td class="n">154</td><td class="n">47.5</td><td class="n">54.5</td><td class="n">242</td></tr>
+<tr><td>ours, defaults before 2026-11-29</td><td class="n">34.6</td><td class="n">35.4</td><td class="n">263</td><td class="n">43.6</td><td class="n">48.4</td><td class="n">428</td></tr>
 <tr><td>ours, no re-ID</td><td class="n">36.5</td><td class="n">39.2</td><td class="n">235</td><td class="n">46.8</td><td class="n">54.4</td><td class="n">416</td></tr>
 <tr><td>ours, ByteTrack-like</td><td class="n">36.4</td><td class="n">38.7</td><td class="n">260</td><td class="n">46.6</td><td class="n">54.2</td><td class="n">426</td></tr>
 <tr><td>library ByteTrack</td><td class="n">38.4</td><td class="n">40.3</td><td class="n">89</td><td class="n">48.9</td><td class="n">56.3</td><td class="n">154</td></tr>
 <tr><td>library OC-SORT</td><td class="n">37.4</td><td class="n">39.5</td><td class="n">55</td><td class="n">43.4</td><td class="n">50.3</td><td class="n">131</td></tr>
 <tr><td>library BoT-SORT</td><td class="n">38.9</td><td class="n">41.0</td><td class="n">72</td><td class="n">48.0</td><td class="n">55.3</td><td class="n">138</td></tr>
-<tr class="em"><td>ours, 3 settings changed (see below)</td><td class="n">40.4</td><td class="n">44.0</td><td class="n">88</td><td class="n">51.1</td><td class="n">60.2</td><td class="n">147</td></tr>
+<tr><td>ours, 3 settings changed (see below)</td><td class="n">40.4</td><td class="n">44.0</td><td class="n">88</td><td class="n">51.1</td><td class="n">60.2</td><td class="n">147</td></tr>
 </tbody></table></div>
 <figure class="chart">
 <div class="legend"><span><i style="background:var(--s1)"></i>this tracker</span><span><i style="background:var(--s2)"></i>trackers library</span></div>
@@ -923,8 +928,8 @@ for a in frames annotations public-detections; do curl -sSfL -o val-$a.zip $B/mo
 <line x1="590.0" x2="590.0" y1="14" y2="230" class="grid"/>
 <text x="590.0" y="246" text-anchor="middle" class="t-sm">60</text>
 <text x="182" y="37" text-anchor="end">ours, default settings</text>
-<rect class="bar1" x="190" y="24" width="290.5" height="20" rx="2"><title>ours, default settings: HOTA 43.6 %</title></rect>
-<text x="486.5" y="37" class="t-sm">43.6</text>
+<rect class="bar1" x="190" y="24" width="316.8" height="20" rx="2"><title>ours, default settings: HOTA 47.5 %</title></rect>
+<text x="512.8" y="37" class="t-sm">47.5</text>
 <text x="182" y="67" text-anchor="end">ours, no re-ID</text>
 <rect class="bar1" x="190" y="54" width="311.7" height="20" rx="2"><title>ours, no re-ID: HOTA 46.8 %</title></rect>
 <text x="507.7" y="67" class="t-sm">46.8</text>
@@ -945,28 +950,29 @@ for a in frames annotations public-detections; do curl -sSfL -o val-$a.zip $B/mo
 <text x="485.6" y="217" class="t-sm">43.4</text>
 <text x="390.0" y="262" text-anchor="middle" class="t-sm">HOTA (%)</text>
 </svg></div>
-<figcaption><b>Figure 11. HOTA on MOT17 val, detector input 736×1280.</b> With default settings this tracker is below library ByteTrack and BoT-SORT. With 3 settings changed it is above all of them.</figcaption>
+<figcaption><b>Figure 11. HOTA on MOT17 val, detector input 736×1280.</b> With default settings this tracker is 1.4 points below library ByteTrack and 0.5 points below BoT-SORT. With 3 settings changed it is above all of them.</figcaption>
 </figure>
-<p>The 3 changed settings are <code>low_quality_r_scale=1</code> and <code>low_quality_size_r_scale=1</code>, <code>use_appearance=False</code>, and <code>gate_chi2=1e9</code> (no gate). The causes of the loss:</p>
+<p>The 3 changed settings are <code>low_quality_r_scale=1</code> and <code>low_quality_size_r_scale=1</code>, <code>use_appearance=False</code>, and <code>gate_chi2=1e9</code> (no gate). The causes of the gap:</p>
 <ul>
-  <li><b>Low-quality matches.</b> The tracker treats every match with score below 0.5 as a partial occlusion and multiplies R by 10⁴ (6.1). In MOT17 many true, small pedestrians score below 0.5. Their tracks then do not follow the detections and switch ids. <code>low_quality_r_scale=1</code> alone adds 3.5 to 4 HOTA points.</li>
+  <li><b>Low-quality matches (fixed for re-ID).</b> Before 2026-11-29 every low-quality match (score below 0.5, or a box that shrinks by more than 10 %) multiplied the position R by 10⁴ (6.1). Crowded pedestrian boxes change size all the time, so their tracks did not follow the detections and switched ids. With re-ID embeddings this penalty is now off (<code>low_quality_r_scale_reid</code> = 1): 43.6 → 47.5 HOTA. A trial that changed only the score limit gave no gain (43.0).</li>
   <li><b>Re-ID.</b> The ImageNet ResNet-18 embeddings do not separate people in a crowd. Re-ID costs 2 to 3 HOTA points. The synthetic tests use clean embeddings, so they do not show this.</li>
   <li><b>Gate.</b> The Mahalanobis gate has almost no effect on HOTA. Without it, IDSW goes down.</li>
   <li><b>Detector input size.</b> At 384×640 the recall is 32 % and DetA is 26.5 %. At 736×1280 DetA is 40.9 %.</li>
 </ul>
-<div class="caution"><b>Caution</b>The 3 settings were chosen on the same val split. The 51.1 % result is optimistic. The defaults are not changed, because the synthetic occlusion results need the low-quality handling and re-ID.</div>
+<div class="caution"><b>Caution</b>The 3 settings were chosen on the same val split. The 51.1 % result is optimistic. Only the low-quality setting with re-ID became a default: the tests, the synthetic occlusion table (13/13) and the no-re-ID results stay the same with it. Turning off re-ID or the size scale breaks the synthetic occlusion results.</div>
 
 <h3><span class="num">11.6</span>Comparison on the synthetic scenes</h3>
 <p>Procedure 9.11 made these results. The scenes are the gap 10, 30, 60 and 120 bars, the crossing, and one object that slows down while hidden. Values are means over 6 scenes × 3 seeds, with 0.5 false boxes per frame. The library trackers ran with a 30-frame and a 240-frame (8 s) lost buffer.</p>
 <div class="tbl"><table>
 <thead><tr><th>Tracker</th><th class="n">HOTA</th><th class="n">IDF1</th><th class="n">IDSW per run</th></tr></thead>
 <tbody>
-<tr class="em"><td>ours, default settings</td><td class="n">0.906</td><td class="n">0.970</td><td class="n">0.00</td></tr>
+<tr class="em"><td>ours, default settings</td><td class="n">0.905</td><td class="n">0.970</td><td class="n">0.11</td></tr>
 <tr><td>ours, no re-ID</td><td class="n">0.865</td><td class="n">0.909</td><td class="n">0.22</td></tr>
 <tr><td>library OC-SORT, 240-frame buffer</td><td class="n">0.839</td><td class="n">0.898</td><td class="n">0.17</td></tr>
 <tr><td>best other library tracker (SORT, 240-frame buffer)</td><td class="n">0.719</td><td class="n">0.687</td><td class="n">2.28</td></tr>
 </tbody></table></div>
 <ul>
+  <li>With the defaults of 2026-11-29 this tracker has 2 ID switches in 18 runs, both in the crossing scene. The earlier defaults had 0 (HOTA 0.906).</li>
   <li>SORT, ByteTrack, BoT-SORT, C-BIoU and McByte lose the id of every object behind the bar, also at gap 10. The partial, low-score boxes before the bar move their Kalman state away from the object.</li>
   <li>BoT-SORT with re-ID gives the same result as without re-ID. It uses appearance only when IoU ≥ 0.5, so it cannot bridge a gap.</li>
   <li>The synthetic scenes test the cases this tracker was made for. 11.5 shows the result on real crowded footage.</li>
@@ -1000,7 +1006,7 @@ for a in frames annotations public-detections; do curl -sSfL -o val-$a.zip $B/mo
   <li>A LOST track can match the wrong object for a few frames. Example: in the README animation, car 11 is on a window of the van in frames 138 to 140.</li>
   <li>25 frames with two overlapping tracks remain after the duplicate-detection change. Their cause is not examined.</li>
   <li>HOTA is a re-implementation of TrackEval. It gives the same values as the <code>trackers</code> evaluator (TrackEval parity) on the checked outputs (11.6).</li>
-  <li>With default settings the tracker is weaker than library ByteTrack and BoT-SORT on MOT17 val (11.5). The cause is the low-quality match handling and the ImageNet re-ID.</li>
+  <li>With default settings the tracker is 1.4 HOTA points below library ByteTrack on MOT17 val (11.5). The main remaining cause is the ImageNet re-ID.</li>
   <li>Ids are unique per stream only.</li>
   <li>When several optimal assignments exist, the GPU solver can choose a different one than lapjv. The total cost is the same.</li>
   <li>The GPU cascade always runs the ORU branch, masked per slot.</li>
