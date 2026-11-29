@@ -23,10 +23,14 @@ MOVING = {"MOT17-05", "MOT17-10", "MOT17-11", "MOT17-13"}
 
 
 def run(cls, dets, files, fps, cmc):
+    if len(files) != len(dets):   # zip would pair detections with the wrong frames
+        raise SystemExit(f"{len(files)} frames but {len(dets)} detection frames in {files[0].parent if files else '?'}")
     trk = cls(frame_rate=fps, enable_cmc=cmc)
     out = []
     for (b, s, _), f in zip(dets, files):
         frame = cv2.imread(str(f)) if cmc else None
+        if cmc and frame is None:   # the trackers would silently skip compensation for this step
+            raise SystemExit(f"cannot read {f}")
         r = trk.update(sv.Detections(xyxy=b.astype(np.float64), confidence=s, class_id=np.zeros(len(s), int)), frame=frame)
         k = r.tracker_id >= 0 if len(r) else np.zeros(0, bool)
         out.append((r.tracker_id[k], r.xyxy[k]) if len(r) else (np.zeros(0, int), np.zeros((0, 4))))
