@@ -155,7 +155,7 @@ html { scroll-behavior: smooth; }
   <div class="facts" role="list">
     <div class="fact" role="listitem"><b>13 / 13</b><span>full occlusions with the same id (synthetic clips, gaps up to 157 frames)</span></div>
     <div class="fact" role="listitem"><b>0</b><span>ID switches on the synthetic clips</span></div>
-    <div class="fact" role="listitem"><b>5,751 fps</b><span>end to end, 32 streams, 2 GPUs (median of 3 runs)</span></div>
+    <div class="fact" role="listitem"><b>5,749 fps</b><span>end to end, 32 streams, 2 GPUs (median of 3 runs)</span></div>
     <div class="fact" role="listitem"><b>0.40 ms</b><span>one tracker step, 8 streams, tracker alone</span></div>
     <div class="fact" role="listitem"><b>25 / 25</b><span>tests pass with <code>REQUIRE_E2E=1</code> (2026-11-28, 31.85 s)</span></div>
   </div>
@@ -824,7 +824,7 @@ for a in frames annotations public-detections; do curl -sSfL -o val-$a.zip $B/mo
 <p>Before the change, two full runs with the same solver gave 601 and 619 ids. The pipeline is not bit-identical from run to run, because the detector and embedding numerics change slightly. Solver comparisons on real data therefore use recorded inputs.</p>
 
 <h3><span class="num">11.3</span>Throughput</h3>
-<p>End to end: NVDEC, TensorRT, re-ID and tracker, with no overlay. The 5 longest clips repeat in turn, 1,200 frames per stream. Streams are split over GPU 0 and GPU 1, one worker process per GPU. Each value is the median of 3 runs. The spread between runs is up to 5 %.</p>
+<p>End to end: NVDEC, TensorRT, re-ID and tracker, with no overlay. The 5 longest clips repeat in turn, 1,200 frames per stream. Streams are split over GPU 0 and GPU 1, one worker process per GPU. Each value is the median of 3 runs. The spread between runs is up to 4 %. All workers start together (start barrier in <code>bench.py</code>).</p>
 <figure class="chart">
 <div class="legend"><span><i style="background:var(--s1)"></i>GPU Hungarian (default)</span><span><i style="background:var(--s2)"></i>lapjv (CPU cascade)</span></div>
 <div class="dia"><svg viewBox="0 0 640 300" role="img" aria-label="Grouped bars of total frames per second for 1, 4, 8, 16 and 32 streams; GPU Hungarian is higher at every stream count.">
@@ -839,30 +839,30 @@ for a in frames annotations public-detections; do curl -sSfL -o val-$a.zip $B/mo
 <line x1="60" x2="626" y1="24.0" y2="24.0" class="grid"/>
 <text x="52" y="28.0" text-anchor="end" class="t-sm">6,000</text>
 <text x="52" y="14" text-anchor="end" class="t-sm">fps</text>
-<path class="bar1" d="M85.6,256 V212.0 Q85.6,208.0 89.6,208.0 H111.6 Q115.6,208.0 115.6,212.0 V256 Z"><title>1 streams, GPU Hungarian: 1,242 fps</title></path>
-<text x="100.6" y="202.0" text-anchor="middle" class="t-sm">1,242</text>
-<path class="bar2" d="M117.6,256 V226.3 Q117.6,222.3 121.6,222.3 H143.6 Q147.6,222.3 147.6,226.3 V256 Z"><title>1 streams, lapjv: 870 fps</title></path>
-<text x="132.6" y="216.3" text-anchor="middle" class="t-sm">870</text>
+<path class="bar1" d="M85.6,256 V211.6 Q85.6,207.6 89.6,207.6 H111.6 Q115.6,207.6 115.6,211.6 V256 Z"><title>1 streams, GPU Hungarian: 1,251 fps</title></path>
+<text x="100.6" y="201.6" text-anchor="middle" class="t-sm">1,251</text>
+<path class="bar2" d="M117.6,256 V226.1 Q117.6,222.1 121.6,222.1 H143.6 Q147.6,222.1 147.6,226.1 V256 Z"><title>1 streams, lapjv: 877 fps</title></path>
+<text x="132.6" y="216.1" text-anchor="middle" class="t-sm">877</text>
 <text x="116.6" y="274" text-anchor="middle">1</text>
-<path class="bar1" d="M198.8,256 V116.9 Q198.8,112.9 202.8,112.9 H224.8 Q228.8,112.9 228.8,116.9 V256 Z"><title>4 streams, GPU Hungarian: 3,700 fps</title></path>
-<text x="213.8" y="106.9" text-anchor="middle" class="t-sm">3,700</text>
-<path class="bar2" d="M230.8,256 V169.5 Q230.8,165.5 234.8,165.5 H256.8 Q260.8,165.5 260.8,169.5 V256 Z"><title>4 streams, lapjv: 2,341 fps</title></path>
-<text x="245.8" y="159.5" text-anchor="middle" class="t-sm">2,341</text>
+<path class="bar1" d="M198.8,256 V118.8 Q198.8,114.8 202.8,114.8 H224.8 Q228.8,114.8 228.8,118.8 V256 Z"><title>4 streams, GPU Hungarian: 3,652 fps</title></path>
+<text x="213.8" y="108.8" text-anchor="middle" class="t-sm">3,652</text>
+<path class="bar2" d="M230.8,256 V163.9 Q230.8,159.9 234.8,159.9 H256.8 Q260.8,159.9 260.8,163.9 V256 Z"><title>4 streams, lapjv: 2,486 fps</title></path>
+<text x="245.8" y="153.9" text-anchor="middle" class="t-sm">2,486</text>
 <text x="229.8" y="274" text-anchor="middle">4</text>
-<path class="bar1" d="M312.0,256 V82.6 Q312.0,78.6 316.0,78.6 H338.0 Q342.0,78.6 342.0,82.6 V256 Z"><title>8 streams, GPU Hungarian: 4,588 fps</title></path>
-<text x="327.0" y="72.6" text-anchor="middle" class="t-sm">4,588</text>
-<path class="bar2" d="M344.0,256 V151.1 Q344.0,147.1 348.0,147.1 H370.0 Q374.0,147.1 374.0,151.1 V256 Z"><title>8 streams, lapjv: 2,817 fps</title></path>
-<text x="359.0" y="141.1" text-anchor="middle" class="t-sm">2,817</text>
+<path class="bar1" d="M312.0,256 V82.3 Q312.0,78.3 316.0,78.3 H338.0 Q342.0,78.3 342.0,82.3 V256 Z"><title>8 streams, GPU Hungarian: 4,595 fps</title></path>
+<text x="327.0" y="72.3" text-anchor="middle" class="t-sm">4,595</text>
+<path class="bar2" d="M344.0,256 V147.9 Q344.0,143.9 348.0,143.9 H370.0 Q374.0,143.9 374.0,147.9 V256 Z"><title>8 streams, lapjv: 2,899 fps</title></path>
+<text x="359.0" y="137.9" text-anchor="middle" class="t-sm">2,899</text>
 <text x="343.0" y="274" text-anchor="middle">8</text>
-<path class="bar1" d="M425.2,256 V56.2 Q425.2,52.2 429.2,52.2 H451.2 Q455.2,52.2 455.2,56.2 V256 Z"><title>16 streams, GPU Hungarian: 5,271 fps</title></path>
-<text x="440.2" y="46.2" text-anchor="middle" class="t-sm">5,271</text>
-<path class="bar2" d="M457.2,256 V134.0 Q457.2,130.0 461.2,130.0 H483.2 Q487.2,130.0 487.2,134.0 V256 Z"><title>16 streams, lapjv: 3,257 fps</title></path>
-<text x="472.2" y="124.0" text-anchor="middle" class="t-sm">3,257</text>
+<path class="bar1" d="M425.2,256 V56.0 Q425.2,52.0 429.2,52.0 H451.2 Q455.2,52.0 455.2,56.0 V256 Z"><title>16 streams, GPU Hungarian: 5,275 fps</title></path>
+<text x="440.2" y="46.0" text-anchor="middle" class="t-sm">5,275</text>
+<path class="bar2" d="M457.2,256 V134.8 Q457.2,130.8 461.2,130.8 H483.2 Q487.2,130.8 487.2,134.8 V256 Z"><title>16 streams, lapjv: 3,237 fps</title></path>
+<text x="472.2" y="124.8" text-anchor="middle" class="t-sm">3,237</text>
 <text x="456.2" y="274" text-anchor="middle">16</text>
-<path class="bar1" d="M538.4,256 V37.6 Q538.4,33.6 542.4,33.6 H564.4 Q568.4,33.6 568.4,37.6 V256 Z"><title>32 streams, GPU Hungarian: 5,751 fps</title></path>
-<text x="553.4" y="27.6" text-anchor="middle" class="t-sm">5,751</text>
-<path class="bar2" d="M570.4,256 V111.0 Q570.4,107.0 574.4,107.0 H596.4 Q600.4,107.0 600.4,111.0 V256 Z"><title>32 streams, lapjv: 3,853 fps</title></path>
-<text x="585.4" y="101.0" text-anchor="middle" class="t-sm">3,853</text>
+<path class="bar1" d="M538.4,256 V37.7 Q538.4,33.7 542.4,33.7 H564.4 Q568.4,33.7 568.4,37.7 V256 Z"><title>32 streams, GPU Hungarian: 5,749 fps</title></path>
+<text x="553.4" y="27.7" text-anchor="middle" class="t-sm">5,749</text>
+<path class="bar2" d="M570.4,256 V110.6 Q570.4,106.6 574.4,106.6 H596.4 Q600.4,106.6 600.4,110.6 V256 Z"><title>32 streams, lapjv: 3,863 fps</title></path>
+<text x="585.4" y="100.6" text-anchor="middle" class="t-sm">3,863</text>
 <text x="569.4" y="274" text-anchor="middle">32</text>
 <line x1="60" x2="626" y1="256" y2="256" class="ln"/>
 <text x="343.0" y="294" text-anchor="middle" class="t-sm">parallel streams (2 GPUs; 1 GPU for 1 stream)</text>
@@ -871,11 +871,11 @@ for a in frames annotations public-detections; do curl -sSfL -o val-$a.zip $B/mo
 </figure>
 <div class="tbl"><table>
 <thead><tr><th class="n">streams</th><th class="n">GPU Hungarian fps</th><th class="n">lapjv fps</th><th class="n">speed-up</th><th class="n">GPU utilisation (Hungarian)</th><th class="n">tracker pre / match / post s (Hungarian, GPU time)</th></tr></thead>
-<tbody><tr><td class="n">1</td><td class="n">1,242</td><td class="n">870</td><td class="n">1.43×</td><td class="n">55 %</td><td class="n">0.09 / 0.18 / 0.20</td></tr>
-<tr><td class="n">4</td><td class="n">3,700</td><td class="n">2,341</td><td class="n">1.58×</td><td class="n">68 % / 63 %</td><td class="n">0.19 / 0.28 / 0.29</td></tr>
-<tr><td class="n">8</td><td class="n">4,588</td><td class="n">2,817</td><td class="n">1.63×</td><td class="n">74 % / 76 %</td><td class="n">0.46 / 0.48 / 0.47</td></tr>
-<tr><td class="n">16</td><td class="n">5,271</td><td class="n">3,257</td><td class="n">1.62×</td><td class="n">87 % / 84 %</td><td class="n">0.62 / 1.08 / 1.17</td></tr>
-<tr><td class="n">32</td><td class="n">5,751</td><td class="n">3,853</td><td class="n">1.49×</td><td class="n">90 % / 89 %</td><td class="n">1.37 / 1.63 / 1.94</td></tr></tbody></table></div>
+<tbody><tr><td class="n">1</td><td class="n">1,251</td><td class="n">877</td><td class="n">1.43×</td><td class="n">50 %</td><td class="n">0.10 / 0.17 / 0.20</td></tr>
+<tr><td class="n">4</td><td class="n">3,652</td><td class="n">2,486</td><td class="n">1.47×</td><td class="n">62 % / 60 %</td><td class="n">0.18 / 0.28 / 0.29</td></tr>
+<tr><td class="n">8</td><td class="n">4,595</td><td class="n">2,899</td><td class="n">1.59×</td><td class="n">77 % / 75 %</td><td class="n">0.46 / 0.50 / 0.46</td></tr>
+<tr><td class="n">16</td><td class="n">5,275</td><td class="n">3,237</td><td class="n">1.63×</td><td class="n">85 % / 83 %</td><td class="n">0.62 / 1.08 / 1.17</td></tr>
+<tr><td class="n">32</td><td class="n">5,749</td><td class="n">3,863</td><td class="n">1.49×</td><td class="n">88 % / 88 %</td><td class="n">1.36 / 1.65 / 1.94</td></tr></tbody></table></div>
 <ul>
   <li>The tracker alone (8 streams, synthetic detections, compiled with CUDA graphs) takes <b>0.40 ms per step</b> with the GPU cascade and 2.09 ms with lapjv. GPU split: 0.07 ms pre, 0.11 ms match (6 solver launches, about 45 µs), 0.12 ms post.</li>
   <li>TensorRT alone reaches about 6,600 fps on 2 GPUs. The full pipeline reaches 80 % (16 streams) to 87 % (32 streams) of that.</li>
@@ -894,6 +894,7 @@ for a in frames annotations public-detections; do curl -sSfL -o val-$a.zip $B/mo
 <tr><td>6</td><td>Fusable element-wise Kalman code, faster solver kernel.</td><td>Tracker step 0.66 → 0.40 ms. 5,245 fps (32 streams).</td></tr>
 <tr><td>7</td><td>Producer split into reader and detector threads.</td><td>5,272 fps (16) / 5,664 fps (32), GPU utilisation 85–91 %.</td></tr>
 <tr><td>8</td><td>Duplicate detections dropped (3.2).</td><td>5,271 fps (16) / 5,751 fps (32), GPU utilisation 84–90 %.</td></tr>
+<tr><td>9</td><td>Low-quality R scale depends on re-ID (6.1). Start barrier for the benchmark workers.</td><td>5,275 fps (16) / 5,749 fps (32), GPU utilisation 83–88 %. Throughput did not change.</td></tr>
 </tbody></table></div>
 
 <h3><span class="num">11.5</span>MOT17 val</h3>

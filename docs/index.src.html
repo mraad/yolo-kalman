@@ -155,7 +155,7 @@ html { scroll-behavior: smooth; }
   <div class="facts" role="list">
     <div class="fact" role="listitem"><b>13 / 13</b><span>full occlusions with the same id (synthetic clips, gaps up to 157 frames)</span></div>
     <div class="fact" role="listitem"><b>0</b><span>ID switches on the synthetic clips</span></div>
-    <div class="fact" role="listitem"><b>5,751 fps</b><span>end to end, 32 streams, 2 GPUs (median of 3 runs)</span></div>
+    <div class="fact" role="listitem"><b>5,749 fps</b><span>end to end, 32 streams, 2 GPUs (median of 3 runs)</span></div>
     <div class="fact" role="listitem"><b>0.40 ms</b><span>one tracker step, 8 streams, tracker alone</span></div>
     <div class="fact" role="listitem"><b>25 / 25</b><span>tests pass with <code>REQUIRE_E2E=1</code> (2026-11-28, 31.85 s)</span></div>
   </div>
@@ -824,7 +824,7 @@ for a in frames annotations public-detections; do curl -sSfL -o val-$a.zip $B/mo
 <p>Before the change, two full runs with the same solver gave 601 and 619 ids. The pipeline is not bit-identical from run to run, because the detector and embedding numerics change slightly. Solver comparisons on real data therefore use recorded inputs.</p>
 
 <h3><span class="num">11.3</span>Throughput</h3>
-<p>End to end: NVDEC, TensorRT, re-ID and tracker, with no overlay. The 5 longest clips repeat in turn, 1,200 frames per stream. Streams are split over GPU 0 and GPU 1, one worker process per GPU. Each value is the median of 3 runs. The spread between runs is up to 5 %.</p>
+<p>End to end: NVDEC, TensorRT, re-ID and tracker, with no overlay. The 5 longest clips repeat in turn, 1,200 frames per stream. Streams are split over GPU 0 and GPU 1, one worker process per GPU. Each value is the median of 3 runs. The spread between runs is up to 4 %. All workers start together (start barrier in <code>bench.py</code>).</p>
 <figure class="chart">
 <div class="legend"><span><i style="background:var(--s1)"></i>GPU Hungarian (default)</span><span><i style="background:var(--s2)"></i>lapjv (CPU cascade)</span></div>
 <div class="dia">{{CHART}}</div>
@@ -851,6 +851,7 @@ for a in frames annotations public-detections; do curl -sSfL -o val-$a.zip $B/mo
 <tr><td>6</td><td>Fusable element-wise Kalman code, faster solver kernel.</td><td>Tracker step 0.66 → 0.40 ms. 5,245 fps (32 streams).</td></tr>
 <tr><td>7</td><td>Producer split into reader and detector threads.</td><td>5,272 fps (16) / 5,664 fps (32), GPU utilisation 85–91 %.</td></tr>
 <tr><td>8</td><td>Duplicate detections dropped (3.2).</td><td>5,271 fps (16) / 5,751 fps (32), GPU utilisation 84–90 %.</td></tr>
+<tr><td>9</td><td>Low-quality R scale depends on re-ID (6.1). Start barrier for the benchmark workers.</td><td>5,275 fps (16) / 5,749 fps (32), GPU utilisation 83–88 %. Throughput did not change.</td></tr>
 </tbody></table></div>
 
 <h3><span class="num">11.5</span>MOT17 val</h3>

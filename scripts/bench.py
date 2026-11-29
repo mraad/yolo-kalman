@@ -22,9 +22,9 @@ BENCH_CLIPS = [  # clips with >= 1350 frames (others too short for the benchmark
 ]
 
 
-def worker(wid, gpu, paths, cfg_kw, q):
+def worker(wid, gpu, paths, cfg_kw, q, go):
     try:
-        _worker(wid, gpu, paths, cfg_kw, q)
+        _worker(wid, gpu, paths, cfg_kw, q, go)
     except BaseException as e:  # noqa: BLE001
         import traceback
         q.put(("error", wid, traceback.format_exc()))
@@ -37,7 +37,7 @@ def worker(wid, gpu, paths, cfg_kw, q):
         q.join_thread()
 
 
-def _worker(wid, gpu, paths, cfg_kw, q):
+def _worker(wid, gpu, paths, cfg_kw, q, go):
     import faulthandler
     import signal
     faulthandler.register(signal.SIGUSR1, all_threads=True)   # `kill -USR1 <pid>` dumps stacks (hang triage)
@@ -58,6 +58,10 @@ def _worker(wid, gpu, paths, cfg_kw, q):
             pipe.enc(f, torch.tensor([[0, 0, 50, 100.]] * 64, device=pipe.dev), torch.zeros(64, device=pipe.dev))
     torch.cuda.synchronize()
     q.put(("ready", wid))
+    # start barrier: runs last ~1 s, so without it a fast worker finished (and its "done" was dropped by the
+    # parent's ready loop) before a slow one was ready, and fps = frames / max wall assumed overlap
+    if not go.wait(timeout=600):
+        raise RuntimeError("start barrier timed out")
     res = pipe.run()
     q.put(("done", wid, {"gpu": gpu, "frames": pipe.frames_done, "wall": pipe.wall, "timing": pipe.timing,
                          "tracker": pipe.tracker.timing, "streams": len(paths),
@@ -127,7 +131,8 @@ def run_config(n_streams, gpus, cfg_kw, wpg=1):
     split = [paths[k::len(workers)] for k in range(len(workers))]
     ctx = mp.get_context("spawn")
     q = ctx.Queue()
-    procs = [ctx.Process(target=worker, args=(k, g, split[k], json.loads(json.dumps(cfg_kw)), q))
+    go = ctx.Event()
+    procs = [ctx.Process(target=worker, args=(k, g, split[k], json.loads(json.dumps(cfg_kw)), q, go))
              for k, g in enumerate(workers)]
     for p in procs:
         p.start()
@@ -137,10 +142,11 @@ def run_config(n_streams, gpus, cfg_kw, wpg=1):
         if m[0] == "error":
             raise RuntimeError(f"worker {m[1]} failed:\n{m[2]}")
         ready += m[0] == "ready"
-    # workers start immediately after "ready"; sample until all done
+    # all workers are ready: release them together, sample until all done
     sampler = NvmlSampler(use)
     sampler.start()
     t0 = time.time()
+    go.set()
     results = {}
     while len(results) < len(procs):
         m = _get(q, procs)

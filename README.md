@@ -316,7 +316,10 @@ process per GPU (streams split across GPU 0/1). NVML is sampled every 100 ms dur
 columns are per-worker sums of wall time. Reader (decode/letterbox), detector (TRT/embed) and tracker
 threads overlap, so the columns add up to more than the wall time. Same code for both rows, only
 `--assign` differs. Each setting ran 3 times; the table shows the median-FPS run (all three in
-`fps_runs` of `bench_dedup_*.json`; run-to-run spread ≤ 5%).
+`fps_runs` of `bench_lqreid_*.json`; run-to-run spread ≤ 4%). Re-run 2026-11-29 with the
+re-ID-dependent low-quality R scale and the start barrier in `bench.py` (workers start together); the
+previous run (`bench_dedup_*.json`): GPU Hungarian within 1.3% at every stream count; lapjv within 3%
+except 4 streams (2,341 → 2,486 fps, +6%).
 
 **Tracker split.** For `gpu_hungarian` the three numbers are **GPU time** between CUDA events around the
 three graphs (pre / match / post). They include time the tiny tracker kernels spend waiting for SMs
@@ -327,27 +330,27 @@ host wall time (graph A + sync / CPU cascade / graph B + sync).
 
 | solver | streams | GPUs | frames | wall s | FPS total | FPS/stream | GPU util % (mean per GPU) | NVDEC % | decode s | letterbox s | detect s | embed s | track s | tracker pre / match / post s |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| gpu_hungarian | 1 | 1 | 1200 | 1.0 | 1242 | 1242 | 55 | 5 | 0.09 | 0.04 | 0.38 | 0.55 | 0.61 | 0.09 / 0.18 / 0.20 |
-| gpu_hungarian | 4 | 2 | 4800 | 1.3 | 3700 | 925 | 68 / 63 | 9 / 9 | 0.12 | 0.06 | 0.55 | 0.72 | 0.97 | 0.19 / 0.28 / 0.29 |
-| gpu_hungarian | 8 | 2 | 9600 | 2.1 | 4588 | 574 | 74 / 76 | 12 / 12 | 0.32 | 0.19 | 1.08 | 0.98 | 1.78 | 0.46 / 0.48 / 0.47 |
-| gpu_hungarian | 16 | 2 | 19200 | 3.6 | 5271 | 329 | 87 / 84 | 15 / 14 | 0.84 | 0.48 | 2.34 | 1.24 | 3.44 | 0.62 / 1.08 / 1.17 |
-| gpu_hungarian | 32 | 2 | 38400 | 6.7 | 5751 | 180 | 90 / 89 | 15 / 15 | 1.59 | 0.39 | 4.42 | 2.20 | 5.64 | 1.37 / 1.63 / 1.94 |
+| gpu_hungarian | 1 | 1 | 1200 | 1.0 | 1251 | 1251 | 50 | 4 | 0.07 | 0.04 | 0.38 | 0.54 | 0.61 | 0.10 / 0.17 / 0.20 |
+| gpu_hungarian | 4 | 2 | 4800 | 1.3 | 3652 | 913 | 62 / 60 | 8 / 9 | 0.12 | 0.06 | 0.56 | 0.72 | 0.97 | 0.18 / 0.28 / 0.29 |
+| gpu_hungarian | 8 | 2 | 9600 | 2.1 | 4595 | 574 | 77 / 75 | 13 / 12 | 0.32 | 0.20 | 1.08 | 0.98 | 1.79 | 0.46 / 0.50 / 0.46 |
+| gpu_hungarian | 16 | 2 | 19200 | 3.6 | 5275 | 330 | 85 / 83 | 14 / 14 | 0.93 | 0.49 | 2.35 | 1.23 | 3.43 | 0.62 / 1.08 / 1.17 |
+| gpu_hungarian | 32 | 2 | 38400 | 6.7 | 5749 | 180 | 88 / 88 | 15 / 15 | 1.55 | 0.39 | 4.47 | 2.15 | 5.65 | 1.36 / 1.65 / 1.94 |
 
 **Reference, `--assign lapjv`** (same pipeline, CPU cascade):
 
 | solver | streams | GPUs | frames | wall s | FPS total | FPS/stream | GPU util % (mean per GPU) | NVDEC % | decode s | letterbox s | detect s | embed s | track s | tracker pre / match / post s |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| lapjv | 1 | 1 | 1200 | 1.4 | 870 | 870 | 39 | 3 | 0.06 | 0.03 | 0.39 | 0.78 | 1.30 | 0.36 / 0.69 / 0.15 |
-| lapjv | 4 | 2 | 4800 | 2.0 | 2341 | 585 | 44 / 40 | 5 / 6 | 0.12 | 0.07 | 0.51 | 1.02 | 1.75 | 0.45 / 0.96 / 0.22 |
-| lapjv | 8 | 2 | 9600 | 3.4 | 2817 | 352 | 53 / 51 | 7 / 7 | 0.34 | 0.18 | 0.36 | 1.90 | 3.20 | 0.73 / 1.90 / 0.46 |
-| lapjv | 16 | 2 | 19200 | 5.9 | 3257 | 204 | 57 / 59 | 8 / 7 | 0.48 | 0.26 | 0.42 | 3.37 | 5.74 | 1.15 / 3.58 / 0.89 |
-| lapjv | 32 | 2 | 38400 | 10.0 | 3853 | 120 | 66 / 67 | 9 / 9 | 1.02 | 0.50 | 0.82 | 5.94 | 9.73 | 1.45 / 6.79 / 1.35 |
+| lapjv | 1 | 1 | 1200 | 1.4 | 877 | 877 | 41 | 4 | 0.08 | 0.05 | 0.39 | 0.77 | 1.29 | 0.37 / 0.67 / 0.15 |
+| lapjv | 4 | 2 | 4800 | 1.9 | 2486 | 622 | 46 / 44 | 5 / 6 | 0.12 | 0.07 | 0.50 | 1.02 | 1.68 | 0.45 / 0.90 / 0.22 |
+| lapjv | 8 | 2 | 9600 | 3.3 | 2899 | 362 | 51 / 51 | 7 / 7 | 0.21 | 0.14 | 0.38 | 1.89 | 3.07 | 0.71 / 1.81 / 0.44 |
+| lapjv | 16 | 2 | 19200 | 5.9 | 3237 | 202 | 56 / 56 | 8 / 8 | 0.50 | 0.27 | 0.46 | 3.37 | 5.66 | 1.18 / 3.47 / 0.89 |
+| lapjv | 32 | 2 | 38400 | 9.9 | 3863 | 121 | 66 / 65 | 10 / 10 | 1.07 | 0.52 | 0.77 | 5.98 | 9.71 | 1.47 / 6.74 / 1.37 |
 
 | streams | 1 | 4 | 8 | 16 | 32 |
 |---|---|---|---|---|---|
-| FPS gpu_hungarian | 1,242 | 3,700 | 4,588 | 5,271 | 5,751 |
-| FPS lapjv | 870 | 2,341 | 2,817 | 3,257 | 3,853 |
-| speed-up | 1.43× | 1.58× | 1.63× | 1.62× | 1.49× |
+| FPS gpu_hungarian | 1,251 | 3,652 | 4,595 | 5,275 | 5,749 |
+| FPS lapjv | 877 | 2,486 | 2,899 | 3,237 | 3,863 |
+| speed-up | 1.43× | 1.47× | 1.59× | 1.63× | 1.49× |
 | previous README (lapjv, single producer thread) | 845 | 2,268 | 2,669 | 3,015 | 3,519 |
 
 The tracker alone (`scratch/prof_trk.py`, 8 streams, synthetic detections with clutter, compiled + CUDA
