@@ -157,3 +157,25 @@ the setting, and all four unchanged with 1e4. Without the position R inflation, 
 cars behind the van follow their partial boxes and drift onto neighbours. The fewer fragmentations
 on the real clips came partly from such swaps. The default is back to 1e4 (43.6 HOTA); the option
 stays for crowded scenes without large occluders (`ours crowd` in `scratch/eval_mot17.py`).
+
+## Camera motion compensation (CMC) on MOT17 val (2026-11-29)
+
+`scratch/cmc_mot17.py` replays the cached 736x1280 detections through library BoT-SORT and OC-SORT with
+CMC off and on (sparse optical flow on the real frames). HOTA (%), full table in `results/mot17_1280/cmc.md`:
+
+| tracker | static 02 / 04 / 09 | moving 05 / 10 / 11 / 13 | combined | IDSW |
+|---|---|---|---|---|
+| BoT-SORT, CMC off | 34.6 / 51.6 / 53.7 | 48.0 / 45.9 / 51.7 / 45.4 | 48.0 | 138 |
+| BoT-SORT, CMC on | 34.6 / 51.6 / 53.7 | 48.6 / 48.8 / 50.5 / 48.8 | 48.5 | 111 |
+| OC-SORT, CMC off | 32.5 / 44.0 / 53.1 | 44.3 / 43.9 / 52.2 / 39.7 | 43.4 | 131 |
+| OC-SORT, CMC on | 31.6 / 44.0 / 53.3 | 44.7 / 45.4 / 49.1 / 44.9 | 43.5 | 104 |
+
+- Combined gain is small (+0.5 / +0.1 HOTA); ID switches drop 20 %.
+- Moving-camera sequences gain up to +3.4 (BoT-SORT) and +5.2 (OC-SORT) HOTA on MOT17-13 and +1.5 to
+  +2.9 on MOT17-10, but lose 1.2 to 3.1 on MOT17-11. Static sequences do not change (within 1 point).
+- Cost: the library estimate takes 2.8 ms per 854x480 frame on one CPU core (Apple M4 Max; 5.0 ms at
+  1920x1080). At the pipeline's 5,749 fps that is about 16 fully busy M4 cores, more on the Xeon host.
+  A port needs a GPU estimator, a much larger job than the measured gain justifies.
+
+Decision: do not port CMC now. Revisit for footage with fast pans (the README GIF clip pans, and the
+tracker already keeps its ids there).
