@@ -923,7 +923,7 @@ for a in frames annotations public-detections; do curl -sSfL -o val-$a.zip $B/mo
   <li>No permissively licensed detector is built. The <code>Detector</code> protocol accepts one (YOLOX, RT-DETR, D-FINE).</li>
   <li>Real-clip quality is not verified, because the clips have no ground truth. MOT17 val (11.5) is the only real footage with ground truth that was tested.</li>
   <li>ResNet-18 ImageNet features are not a trained re-ID model. Objects that look the same, for example cars of the same colour, can get the wrong id. The Mahalanobis gate and the class groups reduce this risk.</li>
-  <li>A LOST track can match the wrong object for a few frames. Example: in the README animation, car 11 is on a window of the van in frames 138 to 140.</li>
+  <li>A LOST track can match the wrong object for a few frames. Example: in the README animation, when the van leaves, the box of car 12 is 58 % to 79 % on the van in frames 137 to 139. Then it moves onto the car.</li>
   <li>25 frames with two overlapping tracks remain after the duplicate-detection change. Their cause is not examined.</li>
   <li>HOTA is a re-implementation of TrackEval. It gives the same values as the <code>trackers</code> evaluator (TrackEval parity) on the checked outputs (11.6).</li>
   <li>With default settings the tracker is weaker than library ByteTrack and BoT-SORT on MOT17 val (11.5). The cause is the low-quality match handling and the ImageNet re-ID. The crowd option (<code>low_quality_r_scale_reid</code> = 1) closes most of the gap but can swap ids behind large occluders.</li>

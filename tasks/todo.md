@@ -102,7 +102,7 @@ Decisions (made unattended):
   pair-frames 244 -> 25 (results/real_dedup); synthetic table unchanged for the full tracker
 - [x] manual (docs/index.html): section 3.2 duplicate detections, 25 tests, note on old tables, 2 limitations
 - [x] README + manual real-clip and throughput tables re-run after the duplicate fix (results/real_dedup, real_noreid_dedup, bench/bench_dedup_*.json)
-- [ ] open: a lost track can match the wrong object for a few frames (car 11 on the van, frames 138-140)
+- [ ] open: a lost track can match the wrong object for a few frames (after the 2026-11-29 re-render: car 12 box 58-79% on the van, frames 137-139; before: car 11, 138-140)
 
 ## roboflow `trackers` exploration (branch explore/trackers-integration, 2026-11-28)
 - [x] harness scratch/compare_trackers.py: same simulated detections -> ours vs SORT/ByteTrack/OC-SORT/
