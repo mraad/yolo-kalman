@@ -709,6 +709,20 @@ for a in frames annotations public-detections; do curl -sSfL -o val-$a.zip $B/mo
 <tr><td>Linux, RTX PRO 6000 (CUDA)</td><td><code>0</code></td><td class="n">3 min 5 s</td><td class="n">43.5</td></tr>
 </tbody></table></div>
 <p>Detector numerics are not the same on MPS and CUDA. In the test, HOTA, DetA, IDF1 and MOTA differed by up to 0.3 points, and IDSW by up to 17. The tables in 11.5 come from the MPS run.</p>
+<p>The fresh-clone times above include first-run setup. The table below has warm timings on 2026-11-29, both hosts at the same commit. Both replays used the same cached detections (<code>--skip-detect</code>). The detection time is the full run minus the mean replay.</p>
+<div class="tbl"><table>
+<thead><tr><th>Part of step 6</th><th class="n">macOS: Apple M4 Max, MPS</th><th class="n">Linux: Xeon Platinum 8559C, RTX PRO 6000</th><th>Faster</th></tr></thead>
+<tbody>
+<tr><td>Replay: tracking and evaluation on the CPU (2 runs)</td><td class="n">69.9 s / 70.7 s</td><td class="n">156.9 s / 151.6 s</td><td>macOS, 2.2×</td></tr>
+<tr><td>Full run: detection, tracking and evaluation</td><td class="n">164.3 s</td><td class="n">184.6 s</td><td>macOS, 1.1×</td></tr>
+<tr><td>Detection loop (full run − replay)</td><td class="n">about 94 s</td><td class="n">about 31 s</td><td>Linux, about 3×</td></tr>
+</tbody></table></div>
+<ul>
+  <li>The CPU part decides the total. It is many small tensor operations in eager mode, driven by Python. Single-core speed sets its time.</li>
+  <li>More CPU cores do not help. With default threads the Linux replay used 1,037 s of CPU time on 48 cores for 154 s. With one thread (<code>OMP_NUM_THREADS=1</code>) it took 199 s.</li>
+  <li>The GPU makes the detection loop about 3× faster. JPEG decode on the CPU and copies of the results to the host for each frame remain in the loop.</li>
+  <li>This script is an evaluation harness, not a speed test. For throughput, use the GPU pipeline (11.3). It does not run on macOS.</li>
+</ul>
 
 <h3><span class="num">9.11</span>Compare with the trackers library on synthetic scenes</h3>
 <ol class="steps">
