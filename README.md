@@ -284,6 +284,25 @@ solvers.
 Tracker counters for the full run: 3,160 ORU re-updates, 1,209 appearance re-IDs (S4), 701 OCR
 matches, 184 young-track id recoveries, 0 dropped detections, 0 slot overflows.
 
+### MOT17 val (real footage with ground truth)
+MOT17 val half split (7 sequences, 2,652 frames), same YOLO26m detector and re-ID, scored with the
+TrackEval-parity evaluator of [roboflow/trackers](https://github.com/roboflow/trackers). All trackers
+get the same detections (detector input 736×1280; `scratch/eval_mot17.py`, procedure 9.10 in the manual).
+
+| tracker | HOTA | IDF1 | IDSW |
+|---|---|---|---|
+| this tracker, default settings | 43.6 | 48.4 | 428 |
+| library ByteTrack | 48.9 | 56.3 | 154 |
+| library BoT-SORT (no CMC) | 48.0 | 55.3 | 138 |
+| this tracker, 3 settings changed | 51.1 | 60.2 | 147 |
+
+**With default settings this tracker is weaker than ByteTrack and BoT-SORT on crowded pedestrians.**
+The causes: score-based low-quality handling (every box below score 0.5 barely updates the KF) and
+the ImageNet ResNet-18 embeddings (wrong appearance matches in crowds). Turning both off and the
+Mahalanobis gate off gives 51.1 HOTA, but those settings were chosen on this val split (optimistic).
+The defaults are unchanged because the synthetic occlusion results depend on them. Details:
+[docs/TRACKERS.md](docs/TRACKERS.md).
+
 ### Throughput (end-to-end: NVDEC → TRT → re-ID → tracker, no overlay)
 `scripts/bench.py`: the 5 longest clips repeated round-robin, 1,200 frames per stream, one worker
 process per GPU (streams split across GPU 0/1). NVML is sampled every 100 ms during the run. Stage
@@ -389,13 +408,15 @@ but I have not proven the root cause.
 
 ## Not done / known limitations
 * No permissive replacement detector was built (time went into GPU throughput).
-* Real-clip quality is unverified without ground truth (id counts and fragmentations only).
+* Real-clip quality is unverified without ground truth (id counts and fragmentations only). MOT17 val is
+  the only real footage with ground truth tested, and the default settings lose there (see MOT17 val above).
 * ResNet-18 ImageNet features are not a trained re-ID model. They work on the synthetic clips and
   noticeably reduce id counts on real clips, but similar-looking objects (same-colour cars) can be
   confused. The S4/recovery stages are gated by Mahalanobis distance and class group to limit this.
 * A lost track can match the wrong object for a few frames. Example in the GIF at the top: car 11 sits
   on a window of the van for frames 138–140 while the van hides the car.
-* HOTA is a re-implementation, not TrackEval itself.
+* HOTA is a re-implementation, not TrackEval itself. It matches the TrackEval-parity evaluator of
+  roboflow/trackers to 4 decimals on the checked outputs.
 * Ids are unique per stream, not globally.
 * GPU Hungarian: exactness is tested in total cost against scipy and lapjv (random and edge-case
   problems) and by frame-identical tracker output against the lapjv path. Where several optimal
