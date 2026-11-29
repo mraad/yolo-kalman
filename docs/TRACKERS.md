@@ -25,7 +25,8 @@ Summary (fp_rate 0.5, mean over 18 runs):
 
 | tracker | HOTA | IDF1 | IDSW / run | ids per object |
 |---|---|---|---|---|
-| ours | 0.906 | 0.970 | 0.00 | 1.00 |
+| ours (defaults before 2026-11-29) | 0.906 | 0.970 | 0.00 | 1.00 |
+| ours (defaults since 2026-11-29) | 0.905 | 0.970 | 0.11 | 1.01 |
 | ours, no re-ID | 0.865 | 0.909 | 0.22 | 1.18 |
 | OC-SORT, buffer 240 | 0.839 | 0.898 | 0.17 | 1.17 |
 | best of the others (any buffer) | 0.719 | 0.687 | 2.17 | 1.83 |
@@ -85,6 +86,9 @@ uv pip install --python /tmp/tv/bin/python --no-deps -e .   # project torch pin 
 
 ## MOT17 val (real footage, ground truth)
 
+> Update 2026-11-29: the default changed (see "Follow-up" at the end). The default is now 47.5 HOTA at
+> 736x1280. The tables below keep the numbers measured with the old default.
+
 Data: `trackers download mot17 --split val` (equivalent: the three `mot17-val-*.zip` archives in
 `data/mot17/`, gitignored, CC BY-NC-SA 3.0, so do not publish frames). It is the second half of the
 7 MOT17 train sequences, 2,652 frames. Script: `scratch/eval_mot17.py`. It runs without
@@ -95,7 +99,7 @@ Scored with `trackers.eval` (TrackEval parity, MOT17 class config). Library trac
 
 | tracker | 384x640 HOTA | IDF1 | IDSW | 736x1280 HOTA | IDF1 | IDSW |
 |---|---|---|---|---|---|---|
-| ours (defaults) | 34.6 | 35.4 | 263 | 43.6 | 48.4 | 428 |
+| ours (defaults before 2026-11-29) | 34.6 | 35.4 | 263 | 43.6 | 48.4 | 428 |
 | ours, no re-ID | 36.5 | 39.2 | 235 | 46.8 | 54.4 | 416 |
 | ours, ByteTrack-like | 36.4 | 38.7 | 260 | 46.6 | 54.2 | 426 |
 | lib ByteTrack | 38.4 | 40.3 | 89 | 48.9 | 56.3 | 154 |
@@ -127,3 +131,22 @@ Results (unfavourable for our defaults):
 
 Reproduce: `python -I scratch/eval_mot17.py --device mps [--imgsz 736 1280 --out results/mot17_1280]`
 (`--device 0` on the GPU host; add `--skip-detect` to replay the cached detections only).
+
+## Follow-up 2026-11-29: low-quality R scale depends on re-ID
+
+Three trials on the cached MOT17 detections, then GPU checks on gc5:
+
+| change | MOT17 HOTA 736x1280 | synthetic / tests | kept |
+|---|---|---|---|
+| score limit only (`trusted_min_score` 0.1) | 43.6 -> 43.0 | not run | no |
+| `low_quality_r_scale=1` always | 43.6 -> 47.5 | `test_full_occlusion_gaps_batched[motion-only]` fails; eval_synth "no re-ID" 0/3 on every gap | no |
+| `low_quality_r_scale_reid=1` (only when embeddings are given), 1e4 otherwise | 43.6 -> **47.5**, IDSW 428 -> 242 | 25/25 tests; eval_synth full 13/13, 0 IDSW; "no re-ID" unchanged | **yes** |
+
+The gain comes from the shrink trigger, not the score trigger: crowded pedestrian boxes change size by
+more than 10 % all the time, and R x 1e4 froze those tracks. With re-ID, the appearance stages bridge
+real full occlusions, so the position R penalty is not needed. Without re-ID it still is.
+
+Real clips (no ground truth, `results/real_lqreid` vs `results/real_dedup`): ids 590 -> 552,
+fragmentations 2,902 -> 1,583, re-appearances after >= 1 s 458 -> 425, S4 re-IDs 1,209 -> 349
+(more matches now happen in S1, because the Kalman state follows the boxes).
+The default is now 47.5 HOTA against library ByteTrack 48.9 and BoT-SORT 48.0.

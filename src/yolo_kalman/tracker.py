@@ -80,6 +80,10 @@ class TrackerConfig:
     # low-quality observations (score < high_thresh, or box abruptly shrinks = partial occlusion):
     # inflate R, and do not use them as OC-SORT "observations" (snapshot / last_obs / OCM history)
     low_quality_r_scale: float = 1e4
+    # ... position R scale when embeddings are given: re-ID bridges the occlusion, and 1e4 froze crowded true
+    # objects whose boxes fluctuate (MOT17 val 736x1280: 43.6 -> 47.5 HOTA, docs/TRACKERS.md). Without re-ID,
+    # bar occlusions need the 1e4 (tests/test_synthetic.py::test_full_occlusion_gaps_batched[motion-only])
+    low_quality_r_scale_reid: float = 1.0
     shape_change_ratio: float = 0.9    # min det size / reference size (w and h) for a trusted obs
     size_ema: float = 0.9              # reference size = slow EMA over trusted observations (resists
                                        # gradual erosion of the box as an object slides behind an occluder)
@@ -141,6 +145,9 @@ class MultiStreamTracker:
         self.in_emb = torch.zeros(S, N, D, device=dev)
         self.dz = torch.zeros(S, N, 4, device=dev)
         self._lq_scale = torch.tensor([c.low_quality_r_scale] * 2 + [c.low_quality_size_r_scale] * 2, device=dev)
+        self.in_use_emb = torch.zeros((), dtype=torch.bool, device=dev)   # both paths; read by the post graph
+        self._lq_scale_reid = torch.tensor([c.low_quality_r_scale_reid] * 2 + [c.low_quality_size_r_scale] * 2,
+                                           device=dev)
         self.pre_dev = torch.zeros(3, S, M, device=dev)       # live, lost, k_prev
         self.post_dev = torch.zeros(8, S, M, device=dev)      # see _post
         self.pre_host = torch.zeros(3, S, M, **pin)
@@ -303,7 +310,7 @@ class MultiStreamTracker:
         g4 = lambda x, i: x.gather(1, i[..., None].expand(S, M, x.shape[-1]))
         z = g4(self.dz, mdet)
         zs = self.in_scores.gather(1, mdet)
-        lq = self._lq_scale
+        lq = torch.where(self.in_use_emb, self._lq_scale_reid, self._lq_scale)
         rsc = torch.where(good[..., None], torch.ones_like(lq), lq)       # per-dimension R scale
         um, uc = kf.update(self.mean, self.cov, z, zs, rsc)
         if with_oru:
@@ -390,7 +397,6 @@ class MultiStreamTracker:
         self.g_lut = torch.as_tensor(self._group_lut, **i64)
         self.in_cls = torch.zeros(S, N, **i64)
         self.in_active = torch.zeros(S, dtype=torch.bool, device=dev)
-        self.in_use_emb = torch.zeros((), dtype=torch.bool, device=dev)
         # pre -> match intermediates (device, static)
         self.g_cost = torch.zeros(S, 5, M, N, dtype=torch.float16, device=dev)
         self.g_det = torch.zeros(S, N, 3, device=dev)
@@ -761,6 +767,7 @@ class MultiStreamTracker:
         active = np.ones(S, bool) if active is None else np.asarray(active, bool)
         t0 = time.perf_counter()
         n_in = self._load_inputs(boxes, scores, valid, emb if use_emb else None)
+        self.in_use_emb.fill_(use_emb)   # read by the post graph (R scale), as in the GPU path
         if scores_np is None:
             scores_np = scores[:, :n_in].cpu().numpy()
             cls_np = cls[:, :n_in].cpu().numpy()

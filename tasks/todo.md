@@ -115,5 +115,12 @@ Decisions (made unattended):
   docs/TRACKERS.md. Defaults lose to library ByteTrack/BoT-SORT (43.6 vs 48.9 HOTA at 736x1280);
   low_quality_r_scale=1 + no re-ID + no gate -> 51.1 (beats all, tuned on val = optimistic)
 - [x] TorchYolo / AppearanceEncoder accept a device string (cpu/mps) like MultiStreamTracker
-- [ ] decide: score-based low-q R inflation off by default / only for shrinking boxes? re-check synthetic + real
+- [x] low-quality R inflation default (2026-11-29): first two trials reverted, third kept:
+  - score limit only (`trusted_min_score` 0.1): MOT17 736x1280 HOTA 43.6 -> 43.0, no gain
+  - `low_quality_r_scale=1`: MOT17 43.6 -> 47.5 (IDSW 428 -> 242), eval_synth full 13/13, real clips ids 590 -> 550,
+    frag 2902 -> 1592; but tests/test_synthetic.py::test_full_occlusion_gaps_batched[motion-only] fails and the
+    eval_synth "no re-ID" variant drops to 0/3 on every gap -> without re-ID the bar occlusion needs the R inflation
+  - kept: `low_quality_r_scale_reid=1` (position R not inflated when embeddings are given, 1e4 otherwise):
+    MOT17 47.5 HOTA (IDSW 242), 25/25 tests, eval_synth full 13/13 (GPU = lapjv table), no-re-ID unchanged,
+    real clips 552 ids / 1,583 frag (results/real_lqreid); default still 1.4 below library ByteTrack
 - [ ] proper re-ID weights (person re-ID model instead of ImageNet ResNet-18) before trusting S4 on real crowds
