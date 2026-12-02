@@ -1,6 +1,6 @@
 """Repair the ids of a tracks JSON (summary.write_json layout) with the verdicts of a mask check at crossings.
 
-An event (scratch/cross_masks.py) is one crossing of two tracks a and b. A mask tracker followed both objects from
+An event (scripts/cross_masks.py) is one crossing of two tracks a and b. A mask tracker followed both objects from
 frame ``p`` on; ``final`` says where each track box is at the end: "own" (on its object), "other" (on the other
 track's object), "off" (on a third object), "gone" (ended) or "unknown". ``switch`` is the frame where it left.
 
@@ -27,6 +27,29 @@ def mask_ok(ev: dict, min_iou0=MIN_IOU0, min_fill=MIN_FILL, max_growth=MAX_GROWT
         c.get("iou0", 1.0) >= min_iou0 and c["fill"] >= min_fill and c["growth"] <= max_growth for c in ev["checks"].values())
 
 
+def crossing_state(votes: list[tuple[int, int, bool]], p: int, q: int, merged: int = 0) -> tuple[str, int | None]:
+    """Where the box of one track is at the end of a crossing, and the frame where it left its object.
+
+    ``votes``: (frame, vote, off) for each frame of the track from ``p`` to ``q``; vote 1 = the box is on its own
+    mask, -1 = on the other mask, 0 = not clear; off = on neither mask. ``merged``: frames in a row, up to the last
+    one, where the two masks were one. The state comes from the last 5 votes in the last 10 frames. The switch
+    frame is the first frame after the last vote for its own mask where the box is on the other mask (or off).
+    If there is none, the box came back: "unknown", no switch.
+    """
+    v = [(s, off) for f, s, off in votes if f > q - 10][-5:]
+    if not v:
+        return "gone", None
+    if merged >= 5:
+        return "unknown", None
+    sign = sum(s for s, _ in v)
+    state = "own" if sign > 0 else "other" if sign < 0 else "off" if sum(off for _, off in v) > len(v) / 2 else "unknown"
+    if state in ("own", "unknown"):
+        return state, None
+    last_own = max((f for f, s, _ in votes if s == 1), default=p)
+    f = next((f for f, s, off in votes if f > last_own and (s == -1 if state == "other" else off)), None)
+    return (state, f) if f is not None else ("unknown", None)
+
+
 def repair_tracks(tracks: list[dict], events: list[dict], **limits) -> tuple[list[dict], dict]:
     """-> (tracks with repaired ids, counts). ``tracks`` is the "tracks" list of the JSON."""
     by_id = {t["id"]: t for t in tracks}
@@ -46,6 +69,11 @@ def repair_tracks(tracks: list[dict], events: list[dict], **limits) -> tuple[lis
         return np.concatenate(hit)
 
     moved = [e for e in events if e["switch"]]
+    for e in moved:   # events of another tracking run have other ids: stop, do not relabel the wrong tracks
+        for i, f in e["switch"].items():
+            if int(i) not in seen or f not in seen[int(i)]:
+                raise ValueError(f"event {e['a']}/{e['b']}: track {i} has no box at frame {f}. "
+                                 "The events are not from this tracks file.")
     for ev in sorted(moved, key=lambda e: min(e["switch"].values())):
         if not mask_ok(ev, **limits):
             n["bad_mask"] += 1

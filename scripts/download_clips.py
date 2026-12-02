@@ -28,14 +28,16 @@ def safe_name(title: str) -> str:
 
 def fetch(url: str, dst: Path) -> bool:
     req = urllib.request.Request(url, headers={"User-Agent": UA})
+    part = dst.with_name(dst.name + ".part")   # the final name only for a complete file: a stopped run leaves no half clip
     try:
-        with urllib.request.urlopen(req, timeout=120) as r, open(dst, "wb") as f:
+        with urllib.request.urlopen(req, timeout=120) as r, open(part, "wb") as f:
             while chunk := r.read(1 << 20):
                 f.write(chunk)
+        part.replace(dst)
         return True
     except Exception as e:  # noqa: BLE001
         print("  fail", url, e, file=sys.stderr)
-        dst.unlink(missing_ok=True)
+        part.unlink(missing_ok=True)
         return False
 
 

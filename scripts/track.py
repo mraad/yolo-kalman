@@ -56,15 +56,22 @@ def main():
                     help="TrackerConfig fields, applied after the preset, e.g. --set new_track_thresh=0.35 "
                          "high_thresh=0.3 for steep camera views, where the detector scores real people at 0.2-0.5")
     a = ap.parse_args()
+    if a.tiles == 1 or a.tiles < 0:
+        ap.error("--tiles: 0 (off), or 2 and more (1 tile is the frame again)")
+    if len({Path(p).stem for p in a.clips}) < len(a.clips):
+        ap.error("two clips have the same file name: they would write the same output files")
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     tcfg = TrackerConfig(lost_buffer_s=a.lost_s, assign=a.assign, **PRESETS[a.preset])
     for kv in a.set:
-        k, v = kv.split("=", 1)
-        if not isinstance(getattr(tcfg, k, None), (bool, int, float)):
-            ap.error(f"--set {k}: not a numeric TrackerConfig field")
-        old = getattr(tcfg, k)
-        setattr(tcfg, k, v.lower() in ("1", "true") if isinstance(old, bool) else type(old)(float(v)))
+        try:
+            k, v = kv.split("=", 1)
+            old = getattr(tcfg, k, None)
+            if not isinstance(old, (bool, int, float)):
+                raise ValueError("not a numeric TrackerConfig field")
+            setattr(tcfg, k, v.lower() in ("1", "true") if isinstance(old, bool) else type(old)(float(v)))
+        except ValueError as e:
+            ap.error(f"--set {kv}: {e} (use FIELD=VALUE)")
     cfg = PipelineConfig(engine=a.engine, chunk=a.chunk, use_reid=not a.no_reid and tcfg.use_appearance,
                          max_frames=a.max_frames, classes=a.classes, crop=tuple(a.crop) if a.crop else None, tiles=a.tiles,
                          tracker=tcfg)
@@ -84,24 +91,31 @@ def main():
                     writers[i].write(img, ids, b, s, c)
         pipe.on_chunk = on_chunk
     t = time.time()
-    res = pipe.run()
-    wall = time.time() - t
-    for w in writers:
-        w.close()
-    summary = {}
-    for r in res:
-        st = track_stats(r.tracks, r.fps)
-        summary[Path(r.path).name] = st
-        write_mot(r.tracks, out / (Path(r.path).stem + ".mot.txt"))
-        write_json(r.tracks, out / (Path(r.path).stem + ".tracks.json"), r.fps, pipe.det.names,
-                   offset=a.crop[:2] if a.crop else (0, 0), video=Path(r.path).name, min_travel=a.min_travel)
-        print(f"{Path(r.path).name[:50]:50s} frames={st['frames']:5d} ids={st['unique_ids']:4d} "
-              f"ids>=1s={st['ids_ge_1s']:4d} frag={st['fragmentations']:4d} reacq>=1s={st['reappear_after_gap_ge_1s']:3d}")
-    summary["_run"] = {"wall_s": wall, "frames": pipe.frames_done, "fps": pipe.frames_done / wall,
-                       "timing_s": pipe.timing, "tracker_timing_s": pipe.tracker.timing,
-                       "tracker_stats": pipe.tracker.stats, "overlay": a.overlay}
-    (out / "summary.json").write_text(json.dumps(summary, indent=1))
-    print(json.dumps(summary["_run"], indent=1))
+    try:
+        pipe.run()
+    finally:   # also after an error (disk full, GPU fault): the frames that were tracked are written
+        wall = time.time() - t
+        for w in writers:
+            w.close()
+        offset = a.crop[:2] if a.crop else (0, 0)
+        summary = {}
+        for r in pipe.results:
+            st = track_stats(r.tracks, r.fps)
+            summary[Path(r.path).name] = st
+            write_mot(r.tracks, out / (Path(r.path).stem + ".mot.txt"), offset)
+            write_json(r.tracks, out / (Path(r.path).stem + ".tracks.json"), r.fps, pipe.det.names,
+                       offset=offset, video=Path(r.path).name, min_travel=a.min_travel)
+            print(f"{Path(r.path).name[:50]:50s} frames={st['frames']:5d} ids={st['unique_ids']:4d} "
+                  f"ids>=1s={st['ids_ge_1s']:4d} frag={st['fragmentations']:4d} reacq>=1s={st['reappear_after_gap_ge_1s']:3d}")
+        stats = pipe.tracker.stats
+        summary["_run"] = {"wall_s": wall, "frames": pipe.frames_done, "fps": pipe.frames_done / wall,
+                           "timing_s": pipe.timing, "tracker_timing_s": pipe.tracker.timing,
+                           "tracker_stats": stats, "overlay": a.overlay}
+        (out / "summary.json").write_text(json.dumps(summary, indent=1))
+        print(json.dumps(summary["_run"], indent=1))
+        if stats["slots_full"] or stats["dropped_dets"]:
+            print(f"WARNING: objects were left out: {stats['slots_full']} new tracks had no free slot, "
+                  f"{stats['dropped_dets']} boxes were over the limit. Use --set max_tracks=N max_dets=N.", file=sys.stderr)
 
 
 if __name__ == "__main__":

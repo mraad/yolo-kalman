@@ -50,18 +50,20 @@ reads `results/bench/bench_lqreid_{gpu_hungarian,lapjv}.json` and `results/mot17
   bookkeeping, one sync per graph. Both paths must stay output-identical
   (`tests/test_synthetic.py::test_gpu_hungarian_cascade_matches_lapjv`): change cascade logic in both.
 - `detector.py` `Detector` protocol + `TRTYolo` (TensorRT, own runner, reads the Ultralytics
-  metadata prefix) + `TorchYolo` fallback; `postprocess_e2e` (NMS-free YOLO26) / `postprocess_raw`.
+  metadata prefix) + `TorchYolo` (`.pt` only: an engine that does not load is an error); `postprocess_e2e` (NMS-free YOLO26) / `postprocess_raw`.
   Both drop near-duplicate boxes (`duplicate_of_better`, IoU > 0.8, any class): the head emits one object twice.
   `tile_grid` / `merge_tiles` (`PipelineConfig.tiles`, `track.py --tiles N`): detector on the frame + N x N
   overlapping tiles, boxes merged in frame pixels, still one tracker per stream.
-- `decode.py` NVDEC (`PyNvVideoCodec.ThreadedDecoder`) / OpenCV fallback; `preprocess.py` GPU letterbox.
+- `decode.py` NVDEC (`PyNvVideoCodec.ThreadedDecoder`) / OpenCV fallback (also for clips with a rotation flag:
+  NVDEC does not turn the frames); `preprocess.py` GPU letterbox.
 - `reid.py` ResNet-18 RoI-aligned crops → 512-d embeddings.
 - `pipeline.py` producer thread (decode+letterbox+detect+embed, low-prio CUDA stream) / consumer
   (tracker, high-prio stream). `synthetic.py`, `simrun.py`, `metrics.py` (HOTA re-impl + motmetrics).
 - `overlay.py` CPU boxes/ids/trails (visualisation only); `summary.py` per-clip stats without GT and
-  `write_json` (`<clip>.tracks.json`, boxes in full-frame pixels also with `--crop`).
+  `write_json` / `write_mot` (`<clip>.tracks.json`, `<clip>.mot.txt`, boxes in full-frame pixels also with `--crop`).
 - `repair.py` + `scripts/track_repair.py`: id repair of a tracks JSON from mask-check events (no GPU, no video).
-  The events come from `scratch/cross_masks.py`, which imports `live` from a TrackAnything checkout (run it there).
+  The events come from `scripts/cross_masks.py`, which imports `live` from a TrackAnything checkout (run it there);
+  its vote logic is `repair.crossing_state` (tested).
   How-to: README "Fixed camera views: what was added and how to use it"; manual 9.14, 9.15, 10.3 to 10.5.
 - `scripts/track.py` options for fixed camera views: `--crop`, `--set FIELD=VALUE` (TrackerConfig),
   `--preset crowd|tuned` (= "ours crowd" / "ours tuned" of `scratch/eval_mot17.py`), `--min-travel PX` (JSON only).

@@ -64,3 +64,22 @@ def test_synthetic_clip_same_id_after_full_occlusion():
     tr = [(ids, b) for ids, b, *_ in res.tracks]
     occ = occlusion_check(gt, tr, meta["fully_hidden_frames"])
     assert occ and all(o["same"] for o in occ.values()), occ
+
+
+def test_tiles_keep_each_box_on_its_frame():
+    """With tiles the detector batch holds 5 images per frame. A wrong order puts boxes on other frames:
+    the object then has no box where the ground truth has it."""
+    _need(ENGINE, "run scripts/export_trt.py")
+    _need(SYN, "run scripts/make_synthetic.py")
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from eval_synth import load_gt, occlusion_check
+    from yolo_kalman.metrics import iou_xyxy
+
+    meta = json.loads((SYN.parent / "synth_gap030.json").read_text())
+    gt = load_gt("synth_gap030", meta["length"], 0.3)
+    res = _pipe([SYN], classes=[0], tiles=2).run()[0]
+    assert res.frames == meta["length"]
+    hit = [iou_xyxy(gb, b).max(1) >= 0.7 if len(b) else np.zeros(len(gb), bool) for (_, gb), (_, b, *_) in zip(gt, res.tracks) if len(gb)]
+    assert np.concatenate(hit).mean() >= 0.85   # measured: 0.89 (also without tiles); 0.84 with boxes 3 frames late, 0 with 8
+    occ = occlusion_check(gt, [(ids, b) for ids, b, *_ in res.tracks], meta["fully_hidden_frames"])
+    assert occ and all(o["same"] for o in occ.values()), occ

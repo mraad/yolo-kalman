@@ -127,7 +127,9 @@ Decisions (made unattended):
     real clips 552 ids / 1,583 frag (results/real_lqreid), 1.4 below library ByteTrack;
     but it swapped 4 of 5 parked-car ids behind the van in the README GIF clip (recorded-input replay) ->
     default back to 1e4; option kept (`ours crowd` in eval_mot17.py); media re-rendered (scripts/render_docs_media.py)
-- [ ] proper re-ID weights (person re-ID model instead of ImageNet ResNet-18) before trusting S4 on real crowds
+- [x] proper re-ID weights (person re-ID model instead of ImageNet ResNet-18) before trusting S4 on real crowds:
+      measured 2026-12-02 with OSNet person weights on MOT17 ground truth, not viable (README "Fixed camera views",
+      results bullet on the appearance veto). Closed, do not repeat.
 - [x] throughput re-run after the low-quality change (2026-11-29): bench.py lost "done" messages
   ("all workers exited but results are missing") -> start barrier for workers; results/bench/bench_lqreid_*.json:
   5,749 fps at 32 streams (was 5,751), lapjv 3,863; README, manual, CLAUDE.md updated
@@ -153,8 +155,8 @@ Decision: no merge with TrackAnything (SAM cost grows per object; its licence st
       3.3 FPS, 9-10 of 20 farthest-moving rows change object, against 4 of 20 here at 115 fps -> no merge; TrackAnything
       now writes the same tracks.json layout (its branch feat/redetect-json), so `track_sheet.py` reads both
 - [x] manual rebuilt on the Mac (`python3 docs/build_docs.py`, 308 KiB)
-- [ ] open: id moves to another person in ~1 of 5 long walks -> needs an appearance veto with person re-ID weights
-      (item "proper re-ID weights" above); S1 never rejects an IoU match on appearance today
+- [x] id moves to another person in ~1 of 5 long walks: the appearance veto with person re-ID weights was measured
+      and is not viable (see the item above). What is still open is in the last item of this file.
 - [ ] open: drivers inside cars are tracked as people (kerbside); a toll-plaza track can stay on a white structure
 - [ ] idea (user asked about Jetson_Nano_People_Counting): line-crossing counts from the tracks JSON; idea only,
       that repo has no licence and copies GPL-3.0 SORT
@@ -214,3 +216,17 @@ Decision: no merge with TrackAnything (SAM cost grows per object; its licence st
       NMS changes the tracks, so the full clips and the mask check must run again with it. Not done.
 - [ ] open: ids still move to another person in about 1 of 4 long walks. Not tried: re-ID features trained in-domain,
       masks for a track against people who have no track, the 380 / 575 overlaps where a track starts inside the overlap
+
+## Audit fixes (2026-12-02, user: "Start a new branch and fix 1 to 15", branch fix/audit-findings)
+- [x] 1 clip with a rotation flag: OpenCV decode (NVDEC gave the stored picture; measured 360x640 against 640x360)
+- [x] 2 write_mot adds the crop offset as write_json (the plaza MOT file was off by 162, 22)
+- [x] 3 an engine that does not load is an error, no change to TorchYolo at 384x640; 4 execute_async_v3 result checked
+- [x] 5 repair_tracks stops if a switch frame or id is not in the tracks file (events of another run)
+- [x] 6 test: tiles through the pipeline against synthetic ground truth (finds boxes 3+ frames off, not 1 frame)
+- [x] 7 scratch/cross_masks.py -> scripts/cross_masks.py; vote logic = repair.crossing_state with a test
+- [x] 8 download to <name>.part, then rename; 9 warning if slots_full / dropped_dets > 0
+- [x] 10 deleted 14 scratch files without a reference; 11 closed the two stale items above
+- [x] 12 track.py writes the files also after an error; 13 same clip name twice, 14 bad --set, 15 --tiles 1 -> error
+- Proof (spark3): 39 tests passed; repair of both saved clips byte-identical; 93 crossings of 12 lounge ids give the
+  same verdict, end states and switch frames from scripts/cross_masks.py; a stopped run wrote 2,496 frames.
+- Not done: the MOT files of earlier --crop runs (plaza) still have crop coordinates. No pyright here.

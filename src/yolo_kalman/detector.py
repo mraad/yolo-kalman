@@ -1,4 +1,4 @@
-"""Detector interface and Ultralytics-YOLO backends (TensorRT FP16 engine, torch FP16 fallback).
+"""Detector interface and Ultralytics-YOLO backends (TensorRT FP16 engine, or torch FP16 for a .pt file).
 
 Every detector consumes a letterboxed, normalised GPU batch ``[B,3,H,W]`` (float16, 0..1) and
 returns padded GPU tensors -- nothing is copied to the host:
@@ -188,6 +188,8 @@ class TRTYolo:
             self.logger = trt.Logger(trt.Logger.WARNING)
             self.runtime = trt.Runtime(self.logger)
             self.engine = self.runtime.deserialize_cuda_engine(blob)
+            if self.engine is None:   # an engine fits one GPU type and one TensorRT version
+                raise RuntimeError(f"TensorRT cannot load {engine_path}. Build it on this machine: scripts/export_trt.py")
             self.ctx = self.engine.create_execution_context()
         self.in_name = self.engine.get_tensor_name(0)
         self.out_name = self.engine.get_tensor_name(1)
@@ -211,7 +213,8 @@ class TRTYolo:
             out = torch.empty(oshape, dtype=torch.float32, device=self.device)
             self.ctx.set_tensor_address(self.in_name, xb.data_ptr())
             self.ctx.set_tensor_address(self.out_name, out.data_ptr())
-            self.ctx.execute_async_v3(torch.cuda.current_stream(self.device).cuda_stream)
+            if not self.ctx.execute_async_v3(torch.cuda.current_stream(self.device).cuda_stream):
+                raise RuntimeError("TensorRT execute failed")   # else the empty output is read as boxes
             outs.append(out)
         return torch.cat(outs) if len(outs) > 1 else outs[0]
 
@@ -224,7 +227,7 @@ class TRTYolo:
 
 
 class TorchYolo:
-    """Fallback: Ultralytics weights run as a plain FP16 torch module (raw head, our own NMS)."""
+    """Ultralytics weights (.pt) run as a plain FP16 torch module (raw head, our own NMS)."""
 
     def __init__(self, weights: str | Path, device: int | str = 0, imgsz=(384, 640), conf: float = 0.1,
                  iou: float = 0.6, max_det: int = 200, classes: list[int] | None = None):
@@ -254,12 +257,6 @@ class TorchYolo:
 
 
 def build_detector(spec: str, device: int = 0, **kw) -> Detector:
-    """``spec`` is a path to a ``.engine`` (TensorRT) or ``.pt`` (torch FP16) file."""
-    if str(spec).endswith(".engine"):
-        try:
-            return TRTYolo(spec, device=device, **kw)
-        except Exception as e:  # noqa: BLE001
-            pt = Path(spec).parent / (Path(spec).name.split("_")[0] + ".pt")
-            print(f"[detector] TensorRT load failed ({e!r}); falling back to torch FP16 {pt}")
-            spec = pt
-    return TorchYolo(spec, device=device, **kw)
+    """``spec`` is a path to a ``.engine`` (TensorRT) or ``.pt`` (torch FP16) file. An engine that does not load
+    is an error: the torch detector has another input size, so it would give other tracks without a sign."""
+    return (TRTYolo if str(spec).endswith(".engine") else TorchYolo)(spec, device=device, **kw)
