@@ -105,6 +105,44 @@ def duplicate_of_better(boxes: torch.Tensor, valid: torch.Tensor, thr: float = D
     return ((iou > thr) & valid[:, :, None]).triu(1).any(1)
 
 
+def tile_grid(frame_hw: tuple[int, int], n: int, overlap: float = 0.2) -> list[tuple[int, int, int, int]]:
+    """The whole frame, then n x n overlapping tiles, as (x, y, w, h). Each tile is (1 + overlap) / n of the frame."""
+    H, W = frame_hw
+    tw, th = min(W, int(W / n * (1 + overlap))), min(H, int(H / n * (1 + overlap)))
+    xs = [round(i * (W - tw) / max(n - 1, 1)) for i in range(n)]
+    ys = [round(i * (H - th) / max(n - 1, 1)) for i in range(n)]
+    return [(0, 0, W, H)] + [(x, y, tw, th) for y in ys for x in xs]
+
+
+def merge_tiles(d: Detections, grid: torch.Tensor, ratio: torch.Tensor, pad: torch.Tensor, frame_hw: tuple[int, int],
+                iou: float = 0.6, edge: float = 2.0) -> Detections:
+    """Join the detections of the P images of each frame (whole frame + tiles) in frame pixels.
+
+    ``d``: ``[F,P,K,...]`` in letterbox pixels; ``grid [P,4]`` x,y,w,h of each image in the frame; ``ratio [P]`` and
+    ``pad [P,2]`` (left, top) of its letterbox. A box that touches a tile edge inside the frame is dropped: the
+    object is cut there, and the next tile or the whole frame has it complete. Then one object found in several
+    images keeps its best box (IoU > ``iou``). Returns ``[F,K]``, score-sorted. Shape-static, no sync.
+    """
+    F, P, K = d.scores.shape
+    H, W = frame_hw
+    b = (d.boxes - pad.repeat(1, 2).view(1, P, 1, 4)) / ratio.view(1, P, 1, 1)          # image pixels
+    x, y, w, h = (grid[:, i].view(1, P, 1) for i in range(4))
+    cut = (((b[..., 0] < edge) & (x > 0)) | ((b[..., 1] < edge) & (y > 0))
+           | ((b[..., 2] > w - edge) & (x + w < W)) | ((b[..., 3] > h - edge) & (y + h < H)))
+    b = b + torch.stack([x, y, x, y], -1)
+    lim = b.new_tensor([W, H, W, H])
+    b = torch.minimum(b.clamp(min=0), lim).reshape(F, P * K, 4)
+    valid = (d.valid & ~cut).reshape(F, P * K)
+    score, order = (d.scores * (d.valid & ~cut)).reshape(F, P * K).sort(1, descending=True)
+    b = b.gather(1, order[..., None].expand(-1, -1, 4))
+    valid = valid.gather(1, order)
+    cls = d.cls.reshape(F, P * K).gather(1, order)
+    valid &= ~duplicate_of_better(b, valid, iou)
+    score, top = (score * valid).topk(K, dim=1)                                          # best K of the frame
+    return Detections(b.gather(1, top[..., None].expand(-1, -1, 4)).contiguous(), score, cls.gather(1, top),
+                      valid.gather(1, top))
+
+
 def postprocess_e2e(raw: torch.Tensor, conf: float, max_det: int, classes: torch.Tensor | None) -> Detections:
     """NMS-free YOLO26 one-to-one head ``[B, K, 6]`` (x1,y1,x2,y2,score,cls), already score-sorted.
 

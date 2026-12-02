@@ -131,3 +131,77 @@ Decisions (made unattended):
 - [x] throughput re-run after the low-quality change (2026-11-29): bench.py lost "done" messages
   ("all workers exited but results are missing") -> start barrier for workers; results/bench/bench_lqreid_*.json:
   5,749 fps at 32 streams (was 5,751), lapjv 3,863; README, manual, CLAUDE.md updated
+
+## Fixed CCTV views: people and vehicles (2026-12-02, branch feat/cctv-tracks, not committed)
+Input: three private CCTV recordings (kerbside, gate lounge, toll plaza; 10-14 min, 30 fps, screen recordings
+with a title bar and side bars). The footage and its outputs stay out of git. Ran on spark3 (full pipeline works
+on the aarch64 Sparks); outputs copied to the Mac, outside the repo.
+Decision: no merge with TrackAnything (SAM cost grows per object; its licence stays free of the AGPL detector).
+- [x] `--crop` (decode.Cropped, PipelineConfig.crop), `--set FIELD=VALUE`, `--preset crowd|tuned`, `--min-travel`
+- [x] `summary.write_json` -> `<clip>.tracks.json` (one entry per id, full-frame pixels, `travel_px`); tests/test_summary.py (3)
+- [x] `scripts/track_sheet.py` contact sheets (`--top N [--moving]` / `--ids`)
+- [x] engine 736x1280 b16 (export 83 s on GB10); 115 fps without overlay, 23-28 fps with it
+- [x] settings from first-minute sheets: `--no-reid --lost-s 1` everywhere (defaults moved lost tracks to other
+      objects: ~9/20 rows gate lounge, most rows toll plaza); people `new_track_thresh=0.35 high_thresh=0.3`
+      (48 boxes >= 0.1 but 15 >= 0.6 on one lounge frame; YOLO26x no better); `--preset tuned` and `crowd` were worse
+- [x] full runs: lounge 18,040 frames / 920 ids; kerbside 25,192 / 1,287 ids (594 under 1 s, far kerb and doors);
+      toll plaza 18,818 / 256 vehicle tracks in JSON (681 raw ids)
+- [x] proof (sheets viewed): 20 farthest-moving rows with one object: lounge 15-16, kerbside 14 (3 switches, 3 drivers
+      in cars), toll plaza 20; toll plaza first minute 30/30
+- [x] README, manual (9.7, 9.14, 10.2, 11.8, troubleshooting), CLAUDE.md
+- [x] head-to-head on the first lounge minute (gc6, RTX PRO 6000): TrackAnything `--redetect 15` (EfficientTAM-S + LLMDet)
+      3.3 FPS, 9-10 of 20 farthest-moving rows change object, against 4 of 20 here at 115 fps -> no merge; TrackAnything
+      now writes the same tracks.json layout (its branch feat/redetect-json), so `track_sheet.py` reads both
+- [x] manual rebuilt on the Mac (`python3 docs/build_docs.py`, 308 KiB)
+- [ ] open: id moves to another person in ~1 of 5 long walks -> needs an appearance veto with person re-ID weights
+      (item "proper re-ID weights" above); S1 never rejects an IoU match on appearance today
+- [ ] open: drivers inside cars are tracked as people (kerbside); a toll-plaza track can stay on a white structure
+- [ ] idea (user asked about Jetson_Nano_People_Counting): line-crossing counts from the tracks JSON; idea only,
+      that repo has no licence and copies GPL-3.0 SORT
+
+## Follow the person: tiles + appearance veto (2026-12-02, user said go)
+- [x] user idea "four quads": measured (scratch/tile_probe.py, 18 frames): quads + whole frame give +46% person boxes >= 0.35
+      on the lounge (213 -> 312), +14% kerbside; red boxes viewed = real people. Built as detection tiles with ONE tracker
+      (`PipelineConfig.tiles`, `detector.tile_grid/merge_tiles`, `track.py --tiles 2`, test in tests/test_detector.py);
+      separate trackers per quad were not built: each border crossing would need the id hand-off that fails today
+- [x] first lounge minute with `--tiles 2`: 52.8 boxes/frame (was 32), 3 of 20 farthest-moving rows change person (was 4), 17-25 fps
+- [x] full lounge clip with `--tiles 2`: 54.6 boxes/frame (was 32.8), 1,585 ids (was 920), 16 fps with overlay;
+      14 of the 20 farthest-moving rows stay on one person (was 15-16): more people, same identity quality
+- [x] appearance check measured on MOT17 val GT (scratch/reid_probe.py, gc6): NOT viable with off-the-shelf features.
+      Same person vs a neighbour whose box overlaps (IoU > 0.2), threshold that rejects 1% of the true matches:
+      1 frame later it rejects 32-44% of the neighbours; 15 frames later 6-9%; AUC 0.98 / 0.85 / 0.81 (gap 1 / 15 / 30).
+      OSNet-AIN x0.25 and x1.0 (person re-ID, MIT, Torchreid multi-source) = ImageNet ResNet-18 = DINOv2-S within noise;
+      clean crops only (visibility >= 0.8): AUC 0.89-0.92 at gap 15; means over 15 frames: 0.87-0.88. FP32 = FP16.
+      1% of true matches rejected = one break per 100 track frames, so a veto would cut good tracks far more often
+      than it stops a swap. Not built: `TrackerConfig.emb_veto`, a post-run track splitter.
+- [x] user idea "centre quad over the seams + Hungarian stitching": centre tile adds 0 boxes >= 0.35 when the quads
+      overlap (312 -> 312 lounge, 50 -> 50 kerbside); per-quad trackers not built (same local crossings, more seams)
+- [x] kerbside clip with `--tiles 2`: 10.3 boxes/frame (was 9.6), 1,475 ids (was 1,287), 18 fps; of the 20 farthest-moving
+      rows 15 stay on one pedestrian, 1 changes person, 4 are drivers (was 14 / 3 / 3); outputs on the Mac; docs done
+- [x] appearance measured on the lounge footage itself (scratch/reid_probe_tracks.py, gc6; stand-in identities = track
+      segments that overlap no other box): same answer as MOT17. Walking people vs people within 2 box heights:
+      AUC 0.90-0.93 at 0.5-1 s, 0.88 at 2 s, 0.76-0.78 at 5 s; 1% threshold rejects 13-21% of the neighbours (OSNet-AIN
+      a little better than ResNet-18). Seated: AUC 0.998. The largest appearance step inside a track does not pick out
+      the 6 sheet rows that changed person from the 14 that did not (ranges overlap: 0.30-0.44 vs 0.24-0.51).
+- [x] masks only while two track boxes cross (user: "try route 1", all three views): scratch/cross_masks.py on gc6,
+      EfficientTAM-S from the TrackAnything checkout on a window round each pair, first 3 minutes of each clip.
+      Crossings tested / masks disagree with the tracker / unclear: lounge 143 / 10 / 2, kerbside 75 / 13 / 4, toll plaza
+      20 / 0 / 0. Strips of every disagreement viewed: lounge 4 clear tracker errors + 3 probable + 3 mask failures (mask on
+      the floor, a suitcase, a group); kerbside 6 clear + 3 probable + 2 not decidable (12 distinct; one walker changed
+      id at three crossings in a row). Not covered: 496 (lounge) / 243 (kerbside) overlaps where the two tracks were never
+      apart before (no clean frame for the prompt), switches to a person without a track; "agree" strips not viewed.
+- [x] repair post-pass (user: "go ahead", 2026-12-02): scratch/cross_masks.py (events, 8 time-sliced shards, 10 min for
+      the three full clips on gc6) + yolo_kalman/repair.py + scripts/track_repair.py + tests/test_repair.py (4 tests).
+      First full run tested 663 lounge crossings and touched none of the 6 known wrong rows: the filter "one of them
+      moves half a body height during the overlap" dropped slow walkers in a queue. Now only pairs where both tracks
+      never move are skipped. Results (lounge / kerbside / plaza): crossings 1,755 / 841 / 59; box on the wrong mask
+      143 / 146 / 1; repairs 74 (41 ids given back + 33 cuts) / 79 (40 + 39) / 0; rejected by a mask check 46 / 61 / 1
+      events, 20 / 6 "off" without another track on the mask.
+      By eye: 7 of 8 sampled repairs right. Top-20 rows on one person: lounge 14 -> 15 (id 944 cut before it moved,
+      id 587 got its end back; 1003, 1106, 1100, 1395 unchanged: their crossings were tested and the masks agree),
+      kerbside 15 -> 15 (id 7 not fixed; id 864 cut in two wrongly: mask on luggage that has a "person" track).
+      Mask checks: fill and iou0 catch a mask on a suitcase, not a mask on the floor inside a bad box or on a group.
+      Fixed on the way: a swap whose two boxes left at different frames lost its tail to the collision guard.
+      Repaired files: <clip>.repaired.tracks.json next to the originals (originals unchanged). No pyright here.
+- [ ] open: ids still move to another person in about 1 of 4 long walks. Not tried: re-ID features trained in-domain,
+      masks for a track against people who have no track, the 380 / 575 overlaps where a track starts inside the overlap

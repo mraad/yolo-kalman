@@ -1,0 +1,86 @@
+"""Repair the ids of a tracks JSON (summary.write_json layout) with the verdicts of a mask check at crossings.
+
+An event (scratch/cross_masks.py) is one crossing of two tracks a and b. A mask tracker followed both objects from
+frame ``p`` on; ``final`` says where each track box is at the end: "own" (on its object), "other" (on the other
+track's object), "off" (on a third object), "gone" (ended) or "unknown". ``switch`` is the frame where it left.
+
+  other  the rest of the track takes the id the other object had at ``p`` if that id is free from there
+         (the other track ended, or left its object too); if not, a new id
+  off    the rest of the track gets a new id, but only if another track is on its mask at the end ("claimed"):
+         a mask that no track follows can be luggage, and then the box that left it was right
+
+No GPU, no video: only ids change, boxes stay.
+"""
+from __future__ import annotations
+
+import numpy as np
+
+MIN_IOU0, MIN_FILL, MAX_GROWTH, MAX_PROMPT_IOU = 0.5, 0.25, 3.0, 0.15
+
+
+def mask_ok(ev: dict, min_iou0=MIN_IOU0, min_fill=MIN_FILL, max_growth=MAX_GROWTH, max_prompt_iou=MAX_PROMPT_IOU) -> bool:
+    """Both first masks are the object of their prompt box: the two boxes were apart enough at the prompt frame, the
+    mask's box is the prompt box, the mask is not a small part of it, and it does not grow over other objects later.
+    If not (mask on a suitcase or a group), the verdict says nothing."""
+    return ev.get("p_iou", 0.0) <= max_prompt_iou and all(
+        c.get("iou0", 1.0) >= min_iou0 and c["fill"] >= min_fill and c["growth"] <= max_growth for c in ev["checks"].values())
+
+
+def repair_tracks(tracks: list[dict], events: list[dict], **limits) -> tuple[list[dict], dict]:
+    """-> (tracks with repaired ids, counts). ``tracks`` is the "tracks" list of the JSON."""
+    by_id = {t["id"]: t for t in tracks}
+    cuts = {i: [(-1, i)] for i in by_id}           # track id -> [(from frame, id it has from there)]
+    next_id = max(by_id, default=0) + 1
+    n = dict(events=len(events), bad_mask=0, stale=0, unclaimed=0, relabelled=0, cut=0, collisions=0)
+    label = lambda i, f: [l for c, l in cuts[i] if c <= f][-1]  # noqa: E731
+
+    moved = [e for e in events if e["switch"]]
+    for ev in sorted(moved, key=lambda e: min(e["switch"].values())):
+        if not mask_ok(ev, **limits):
+            n["bad_mask"] += 1
+            continue
+        a, b = ev["a"], ev["b"]
+        if a not in by_id or b not in by_id:
+            continue
+        before = {a: label(a, ev["p"]), b: label(b, ev["p"])}   # the id of each mask's object
+        new = {}
+        both = max(ev["switch"].values()) if len(ev["switch"]) == 2 else None
+        for x, y in ((a, b), (b, a)):
+            state, f = ev["final"][str(x)], ev["switch"].get(str(x))
+            if f is None:
+                continue
+            f = both or f   # both left their object: one frame for both, or two boxes have one id between the two
+            if cuts[x][-1][0] > ev["p"]:   # the masks started before the last repair of x: they show an older object
+                n["stale"] += 1
+            elif state == "off" and not ev["checks"][str(x)].get("claimed", True):
+                n["unclaimed"] += 1
+            elif state == "other" and ev["final"][str(y)] in ("gone", "other", "off"):
+                new[x] = (f, before[y]); n["relabelled"] += 1
+            else:
+                new[x] = (f, next_id); next_id += 1; n["cut"] += 1
+        for x, c in new.items():
+            cuts[x].append(c)
+
+    out: dict[int, dict] = {}                      # new id -> {frame: (box entry, class)}
+    parts = []                                     # one part per (track, id it has): [first frame, id, track id, frames]
+    for i, t in by_id.items():
+        seg: dict[int, list] = {}
+        for fr in t["frames"]:
+            seg.setdefault(label(i, fr["frame"]), []).append(fr)
+        parts += [[frs[0]["frame"], l, i, frs] for l, frs in seg.items()]
+    for _, l, i, frs in sorted(parts, key=lambda p: (p[0], p[2])):
+        if l in out and not out[l].keys().isdisjoint(f["frame"] for f in frs):   # two boxes with one id in a frame
+            l, next_id = next_id, next_id + 1
+            n["collisions"] += 1
+        out.setdefault(l, {}).update({f["frame"]: (f, by_id[i]["class"]) for f in frs})
+
+    res = []
+    for l, d in sorted(out.items()):
+        fr = [d[f][0] for f in sorted(d)]
+        cls = [d[f][1] for f in d]
+        b = np.array([f["box"] for f in fr])
+        ctr = (b[:, :2] + b[:, 2:]) / 2
+        res.append({"id": l, "class": max(set(cls), key=cls.count), "first_frame": fr[0]["frame"], "last_frame": fr[-1]["frame"],
+                    "first_t": fr[0]["t"], "last_t": fr[-1]["t"], "frames_seen": len(fr),
+                    "travel_px": round(float(np.linalg.norm(ctr.max(0) - ctr.min(0))), 1), "frames": fr})
+    return res, n

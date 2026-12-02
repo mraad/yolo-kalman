@@ -17,6 +17,7 @@ REQUIRE_E2E=1 ./run.sh -m pytest -rs -q               # all tests
 ./run.sh -m pytest tests/test_synthetic.py::test_gpu_hungarian_cascade_matches_lapjv -q   # one test
 ./run.sh scripts/eval_synth.py --overlay              # HOTA/IDF1/IDSW -> results/synth
 ./run.sh scripts/track.py clips/*.webm --out results/real --overlay
+./run.sh scripts/track_sheet.py clip.mp4 results/x/clip.tracks.json --out results/x/sheet --top 40 --moving   # one row per id
 ./run.sh scripts/bench.py --streams 1 4 8 16 32 --gpus 0 1 --frames 1200 --repeats 3 --assign gpu_hungarian
 ./run.sh scripts/bench_table.py "<tag>"               # results/bench/bench_<tag>*.json -> table.md
 python3 docs/build_docs.py                            # docs/index.src.html -> docs/index.html
@@ -51,11 +52,19 @@ reads `results/bench/bench_lqreid_{gpu_hungarian,lapjv}.json` and `results/mot17
 - `detector.py` `Detector` protocol + `TRTYolo` (TensorRT, own runner, reads the Ultralytics
   metadata prefix) + `TorchYolo` fallback; `postprocess_e2e` (NMS-free YOLO26) / `postprocess_raw`.
   Both drop near-duplicate boxes (`duplicate_of_better`, IoU > 0.8, any class): the head emits one object twice.
+  `tile_grid` / `merge_tiles` (`PipelineConfig.tiles`, `track.py --tiles N`): detector on the frame + N x N
+  overlapping tiles, boxes merged in frame pixels, still one tracker per stream.
 - `decode.py` NVDEC (`PyNvVideoCodec.ThreadedDecoder`) / OpenCV fallback; `preprocess.py` GPU letterbox.
 - `reid.py` ResNet-18 RoI-aligned crops → 512-d embeddings.
 - `pipeline.py` producer thread (decode+letterbox+detect+embed, low-prio CUDA stream) / consumer
   (tracker, high-prio stream). `synthetic.py`, `simrun.py`, `metrics.py` (HOTA re-impl + motmetrics).
-- `overlay.py` CPU boxes/ids/trails (visualisation only); `summary.py` per-clip stats without GT.
+- `overlay.py` CPU boxes/ids/trails (visualisation only); `summary.py` per-clip stats without GT and
+  `write_json` (`<clip>.tracks.json`, boxes in full-frame pixels also with `--crop`).
+- `repair.py` + `scripts/track_repair.py`: id repair of a tracks JSON from mask-check events (no GPU, no video).
+  The events come from `scratch/cross_masks.py`, which imports `live` from a TrackAnything checkout (run it there).
+- `scripts/track.py` options for fixed camera views: `--crop`, `--set FIELD=VALUE` (TrackerConfig),
+  `--preset crowd|tuned` (= "ours crowd" / "ours tuned" of `scratch/eval_mot17.py`), `--min-travel PX` (JSON only).
+  `scripts/track_sheet.py` = contact sheets from the JSON (the check when there is no ground truth).
 - `scratch/`: throwaway probes and logs; `warm.py` and `real_replay.py` are referenced below.
 
 ## Gotchas
@@ -85,6 +94,13 @@ reads `results/bench/bench_lqreid_{gpu_hungarian,lapjv}.json` and `results/mot17
 - Multiple tracker processes per GPU do **not** help (GPU time-slicing between contexts, no MPS).
 - Engines: `models/yolo26m_384x640_b64_e2e_fp16.engine` (default, NMS-free) and `..._b64_fp16.engine`
   (raw head + GPU NMS). Rebuild: `./run.sh scripts/export_trt.py yolo26m.pt --nms-free` (from the repo root).
+- Fixed CCTV views (README "Fixed camera views"): use `--no-reid --lost-s 1`; the defaults (8 s buffer + ImageNet
+  re-ID) moved lost tracks to other people / vehicles. Steep views: `--set new_track_thresh=0.35 high_thresh=0.3`.
+  Engine `models/yolo26m_736x1280_b16_e2e_fp16.engine`. Private footage and its outputs stay out of git.
+  `--tiles 2` finds ~1.5x the people (16 fps) but id quality is the same. An appearance veto was measured on
+  MOT17 GT (`scratch/reid_probe.py`, also OSNet person weights) and is not viable: see README before retrying.
+- DGX Spark hosts (aarch64 GB10) run the full pipeline (TensorRT + NVDEC wheels exist). spark3 has a root-owned
+  `~/.triton/cache`: `export TRITON_CACHE_DIR=$HOME/.cache/triton-yolo-kalman` first. No ffmpeg there.
 - `clips/` holds untrusted downloads; never execute anything from there.
 - Public repo: https://github.com/mraad/yolo-kalman (branch main). Push only when asked.
 - Keep `tasks/todo.md` updated.

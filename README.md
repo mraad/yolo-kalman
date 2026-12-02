@@ -186,9 +186,13 @@ dropped in. I did not build one; see "not done".
 ./run.sh scripts/download_clips.py                     # Wikimedia 480p VP9 transcodes -> clips/ (untrusted data)
 ./run.sh scripts/export_trt.py yolo26m.pt --nms-free   # TRT FP16 engine -> models/ (downloads yolo26m.pt)
 ./run.sh scripts/make_synthetic.py                     # synthetic occlusion clips + GT -> data/synth
-REQUIRE_E2E=1 ./run.sh -m pytest -rs -q               # 25 tests (KF, solver vs scipy/lapjv, detector, synthetic, e2e)
+REQUIRE_E2E=1 ./run.sh -m pytest -rs -q               # 33 tests (KF, solver vs scipy/lapjv, detector, synthetic, e2e)
 ./run.sh scripts/eval_synth.py --overlay               # HOTA/IDF1/IDSW + ablations -> results/synth (--assign lapjv)
 ./run.sh scripts/track.py clips/*.webm --out results/real --overlay   # all clips as parallel streams
+./run.sh scripts/track.py clip.mp4 --out results/x --overlay --classes 0 --no-reid --lost-s 1 \
+    --crop X0 Y0 X1 Y1 --set new_track_thresh=0.35 high_thresh=0.3   # people in a fixed camera view (see below)
+#   add --tiles 2 to detect also on 2x2 overlapping tiles (small or far objects; slower)
+./run.sh scripts/track_sheet.py clip.mp4 results/x/clip.tracks.json --out results/x/sheet --top 40 --moving  # one row per id
 ./run.sh scripts/bench.py --streams 1 4 8 16 32 --gpus 0 1 --frames 1200 --repeats 3 --assign gpu_hungarian  # or --assign lapjv
 ./run.sh scripts/bench_table.py "lqreid_gpu_hungarian"     # markdown table from results/bench/bench_<tag>*.json
 python3 scripts/render_docs_media.py --real results/real --synth results/synth   # README GIF + manual figures (needs ffmpeg)
@@ -314,6 +318,64 @@ turns that off when re-ID embeddings are given (47.5 HOTA), but on the GIF clip 
 are this tracker's purpose. The rest of the gap is the ImageNet ResNet-18 embeddings (wrong appearance
 matches in crowds). Turning re-ID, both low-quality scales and the gate off gives 51.1, but
 those settings were chosen on this val split (optimistic). Details: [docs/TRACKERS.md](docs/TRACKERS.md).
+
+### Fixed camera views: people and vehicles (no ground truth)
+Three private CCTV recordings (10 to 14 minutes each, 30 fps, about 1,590×890 after `--crop`; not in this
+repository): a kerbside view, a gate lounge seen from above, and a toll plaza. `scripts/track.py` writes
+`<clip>.tracks.json` (one entry per track id: class, first/last frame, `travel_px`, and frame, time, score and
+box per frame, in full-frame pixels). `scripts/track_sheet.py` makes contact sheets, one row per id. The
+result below is from looking at those rows: no ground truth, so no HOTA.
+
+| view | options added to `--no-reid --lost-s 1` | frames | track ids | rows with one object, of the 20 that moved farthest |
+|---|---|---|---|---|
+| gate lounge, people | `--classes 0 --set new_track_thresh=0.35 high_thresh=0.3` | 18,040 | 920 | 15 or 16 |
+| gate lounge, people, `--tiles 2` | same + `--tiles 2` | 18,040 | 1,585 | 14 |
+| kerbside, people | same | 25,192 | 1,287 | 14 (3 changed person, 3 are drivers seen through car windows) |
+| kerbside, people, `--tiles 2` | same + `--tiles 2` | 25,192 | 1,475 | 15 (1 changed person, 4 are drivers) |
+| toll plaza, vehicles | `--classes 2 3 5 7 --min-travel 150` | 18,818 | 256 in the JSON (681 before `--min-travel`) | 20; and 30 of 30 for all tracks of the first minute |
+
+* **The default settings were wrong for these views.** With the 8 s lost buffer and re-ID, a lost track
+  moved to another person or vehicle: about 9 of the 20 rows in the first minute of the gate lounge, and
+  most rows at the toll plaza, where a vehicle goes under the canopy and does not come back. `--no-reid
+  --lost-s 1` ends the track instead. The cost is more ids for one object after an occlusion.
+* **Steep views need lower start thresholds.** On one gate-lounge frame YOLO26m gave 48 person boxes with
+  score ≥ 0.1 but only 15 with score ≥ 0.6 (`new_track_thresh`), and YOLO26x was not better. With the
+  defaults the tracker followed about 18 people per frame; with 0.35 / 0.3 about 33 of roughly 50.
+* **Detection tiles find more people, they do not fix identities.** `--tiles 2` runs the detector on the frame
+  and on 2×2 tiles that overlap by 20%, joins the boxes, and gives them to the one tracker. On 18 sampled
+  gate-lounge frames it gave 312 person boxes with score ≥ 0.35 where the frame alone gave 213 (kerbside 50 / 44,
+  toll plaza vehicles 53 / 44). The full gate-lounge run tracked 54.6 boxes per frame (32.8 without tiles) at
+  16 fps with the overlay. A fifth tile over the centre added no boxes. One tracker per tile was not built:
+  the tracker compares a track only with boxes near it, so a smaller area does not make a crossing easier.
+* **An appearance check was measured and not built.** On MOT17 val ground truth (`scratch/reid_probe.py`): a
+  threshold that rejects 1% of the true matches of a person rejects 32 to 44% of the neighbours whose box
+  overlaps one frame later, and 6 to 9% of them 15 frames later (AUC 0.98 and 0.85). OSNet-AIN person re-ID
+  weights, the ImageNet ResNet-18 of `reid.py` and DINOv2-S gave the same result; so did clean crops only
+  (AUC 0.89 to 0.92) and means over 15 frames (0.87 to 0.88). 1% of true matches is one cut per 100 frames of
+  each track. The gate-lounge footage itself gave the same answer (`scratch/reid_probe_tracks.py`: short walks
+  where a track overlaps no other box are the stand-in identities): for walking people against the people
+  nearby, AUC 0.90 to 0.93 over 0.5 to 1 s and 0.76 to 0.78 over 5 s, and the 1% threshold rejects 13 to 21% of
+  the neighbours. Seated people separate well (AUC 0.998) but they do not swap. A walking person seen from
+  above changes as much in a second as two neighbours differ.
+* **Masks at crossings find id errors; the repair is a post-pass.** `scratch/cross_masks.py` (needs a
+  checkout of the TrackAnything project for EfficientTAM-S) starts a mask tracker on both boxes before two
+  tracks overlap and looks after the overlap whether each box is still on its own mask.
+  `scripts/track_repair.py` then changes ids in the tracks JSON (`yolo_kalman/repair.py`): a track that ends
+  on the other object takes that object's id if it is free, else a new id; a track that left its object is cut.
+  Full clips: gate lounge 1,755 crossings tested, 143 with a box on the wrong mask, 74 repairs applied (41
+  ids given back, 33 cuts); kerbside 841 / 146 / 79; toll plaza 59 / 1 / 0. The rest of the flags fail a mask
+  check (the first mask is not the box, or no other track follows the mask: luggage, floor, a group). By eye,
+  7 of 8 sampled repairs were right. The effect on the 20 tracks that moved farthest is small: gate lounge
+  15 rows with one person (14 before), kerbside 15 (15 before, and one good track cut in two: the mask was on
+  luggage that also has a "person" track). Not tested: 605 / 206 pairs where both tracks never move, 380 / 575
+  overlaps where a track starts inside the overlap, a switch to a person without a track. 10 minutes for the
+  three clips on 8 GPUs.
+* **Detector input 736×1280** (`export_trt.py --imgsz 736 1280 --batch 16 --nms-free`): 115 fps on one
+  DGX Spark (GB10) without overlay, 23 to 28 fps with the CPU overlay.
+* **Not solved:** an id still moves to another person in about 1 of 5 long walks, mostly when two people
+  cross or one leaves the picture. People behind counters and people who are mostly hidden are not
+  detected. At the toll plaza a track can stay on a white structure after its vehicle has gone (one track
+  of 175 s in the first minute).
 
 ### Throughput (end-to-end: NVDEC → TRT → re-ID → tracker, no overlay)
 `scripts/bench.py`: the 5 longest clips repeated round-robin, 1,200 frames per stream, one worker
