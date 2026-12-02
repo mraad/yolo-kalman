@@ -62,6 +62,7 @@ reads `results/bench/bench_lqreid_{gpu_hungarian,lapjv}.json` and `results/mot17
   `write_json` (`<clip>.tracks.json`, boxes in full-frame pixels also with `--crop`).
 - `repair.py` + `scripts/track_repair.py`: id repair of a tracks JSON from mask-check events (no GPU, no video).
   The events come from `scratch/cross_masks.py`, which imports `live` from a TrackAnything checkout (run it there).
+  How-to: README "Fixed camera views: what was added and how to use it"; manual 9.14, 9.15, 10.3 to 10.5.
 - `scripts/track.py` options for fixed camera views: `--crop`, `--set FIELD=VALUE` (TrackerConfig),
   `--preset crowd|tuned` (= "ours crowd" / "ours tuned" of `scratch/eval_mot17.py`), `--min-travel PX` (JSON only).
   `scripts/track_sheet.py` = contact sheets from the JSON (the check when there is no ground truth).
