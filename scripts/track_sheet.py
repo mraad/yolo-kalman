@@ -38,7 +38,7 @@ def main():
     ap.add_argument("--out", required=True, help="output prefix")
     ap.add_argument("--top", type=int, default=40, help="the N tracks seen in the most frames")
     ap.add_argument("--ids", type=int, nargs="*", help="these ids instead of --top")
-    ap.add_argument("--moving", action="store_true", help="with --top: the N tracks that travelled the farthest")
+    ap.add_argument("--moving", action="store_true", help="with --top: the N tracks with the largest travel_px")
     ap.add_argument("--crops", type=int, default=8)
     a = ap.parse_args()
     tracks = json.loads(Path(a.tracks).read_text())["tracks"]

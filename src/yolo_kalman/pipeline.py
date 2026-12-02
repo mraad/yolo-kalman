@@ -340,6 +340,7 @@ class Pipeline:
     def close(self):
         """Release the decoders (and their threads)."""
         for s in self.srcs:
+            s = getattr(s, "src", s)   # decode.Cropped wraps the decoder
             if hasattr(s, "_dec"):
                 s._dec = None
         import gc

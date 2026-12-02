@@ -137,6 +137,8 @@ def merge_tiles(d: Detections, grid: torch.Tensor, ratio: torch.Tensor, pad: tor
     b = b.gather(1, order[..., None].expand(-1, -1, 4))
     valid = valid.gather(1, order)
     cls = d.cls.reshape(F, P * K).gather(1, order)
+    # shortcut: a box that is itself dropped can still drop a lower box (as in postprocess_e2e), so a tile box between two
+    # overlapping people can remove the lower one. Use greedy NMS if tiles lose people that the frame alone finds.
     valid &= ~duplicate_of_better(b, valid, iou)
     score, top = (score * valid).topk(K, dim=1)                                          # best K of the frame
     return Detections(b.gather(1, top[..., None].expand(-1, -1, 4)).contiguous(), score, cls.gather(1, top),

@@ -13,10 +13,11 @@ fill (share of the prompt box that the mask fills), iou0 (IoU of the first mask'
 (largest mask area / first mask area), claimed (at the end another track's box is on this mask: the mask is an
 object that the detector sees, not luggage or floor).
 Writes <out>/events_<shard>.json and one strip per event that is not "agree" (plus every 10th "agree"):
-mask A green, mask B magenta, track boxes in the same colours. Shards are time slices: each loads only its frames.
+mask A green, mask B magenta, track boxes in the same colours. Shards are time slices. Only the frames of the
+crossings in work are in memory.
 
 usage (from the TrackAnything folder, its venv): python ../yolo-kalman/scratch/cross_masks.py VIDEO TRACKS.json --out DIR
-       [--max-frame N] [--shard I N]
+       [--max-frame N] [--shard I N] [--ids 31 944]
 """
 import argparse
 import json
@@ -98,10 +99,10 @@ def find_events(tb, per, max_frame, thr, max_len, skipped):
     return events
 
 
-def run(tracker, frames, base, tb, per, ev, dev):
+def run(tracker, frames, tb, per, ev, dev):
     x, y, s, e, p, q = ev
     B = np.array([tb[i][f] for i in (x, y) for f in range(p, q + 1) if f in tb[i]])
-    H, W = frames.shape[1:3]
+    H, W = frames[p].shape[:2]
     boxarea = lambda b: max((b[2] - b[0]) * (b[3] - b[1]), 1.0)  # noqa: E731
     pw, ph = 0.2 * (B[:, 2].max() - B[:, 0].min()), 0.2 * (B[:, 3].max() - B[:, 1].min())
     wx0, wy0 = int(max(0, B[:, 0].min() - pw)), int(max(0, B[:, 1].min() - ph))
@@ -113,7 +114,7 @@ def run(tracker, frames, base, tb, per, ev, dev):
     show = set(np.linspace(p, q, 7).round().astype(int).tolist())
     votes, cells, merged, checks, area0, claims = {x: [], y: []}, [], 0, {}, [1, 1], {x: [], y: []}
     for f in range(p, q + 1):
-        bgr = frames[f - base, wy0:wy1, wx0:wx1]
+        bgr = frames[f][wy0:wy1, wx0:wx1]
         logits = tracker.step(torch.from_numpy(bgr).to(dev).flip(-1).permute(2, 0, 1).contiguous())
         m = torch.nn.functional.interpolate(logits[:, None].float(), (h, w), mode="bilinear", align_corners=False)[:, 0] > 0
         mb = []
@@ -164,14 +165,18 @@ def run(tracker, frames, base, tb, per, ev, dev):
     for i in (x, y):
         checks[str(i)]["claimed"] = sum(claims[i][-5:]) > len(claims[i][-5:]) / 2
     state = {x: final(x), y: final(y)}
-    st = sorted(state.values())
-    verdict = ("swap" if st == ["other", "other"] else "takeover" if st == ["gone", "other"] else "onto_other" if "other" in st
-               else "off" if "off" in st else "agree" if "own" in st else "unclear")
     switch = {}
     for i, v in state.items():
         if v in ("other", "off"):   # the first frame after the last vote for its own mask where it is on the other / off
             last_own = max((f for f, s_, _ in votes[i] if s_ == 1), default=p)
-            switch[i] = next((f for f, s_, off in votes[i] if f > last_own and (s_ == -1 if v == "other" else off)), q)
+            f = next((f for f, s_, off in votes[i] if f > last_own and (s_ == -1 if v == "other" else off)), None)
+            if f is None:   # its last vote is for its own mask: the box came back, there is no frame where it left
+                state[i] = "unknown"
+            else:
+                switch[i] = f
+    st = sorted(state.values())
+    verdict = ("swap" if st == ["other", "other"] else "takeover" if st == ["gone", "other"] else "onto_other" if "other" in st
+               else "off" if "off" in st else "agree" if "own" in st else "unclear")
     return dict(a=x, b=y, s=s, e=e, p=p, q=q, p_iou=round(iou(tb[x][p], tb[y][p]), 3), verdict=verdict, final={str(k): v for k, v in state.items()},
                 switch={str(k): v for k, v in switch.items()}, checks=checks), cells
 
@@ -184,6 +189,7 @@ def main():
     ap.add_argument("--iou", type=float, default=0.15)
     ap.add_argument("--max-len", type=int, default=150)
     ap.add_argument("--shard", type=int, nargs=2, default=[0, 1])
+    ap.add_argument("--ids", type=int, nargs="*", default=[], help="only the crossings of these track ids")
     a = ap.parse_args()
     out = Path(a.out); (out / "strips").mkdir(parents=True, exist_ok=True)
     data = json.loads(Path(a.tracks).read_text())
@@ -195,24 +201,23 @@ def main():
     events = sorted(find_events(tb, per, max_frame, a.iou, a.max_len, skipped), key=lambda ev: ev[4])
     i, n = a.shard
     mine = events[len(events) * i // n:len(events) * (i + 1) // n]   # a time slice
+    mine = [ev for ev in mine if not a.ids or ev[0] in a.ids or ev[1] in a.ids]
     print(f"{len(tb)} tracks, {len(events)} events ({len(mine)} in this shard), skipped {dict(skipped)}", flush=True)
     if not mine:
         (out / f"events_{i}.json").write_text("[]")
         return
-    base, end = min(ev[4] for ev in mine), max(ev[5] for ev in mine) + 1
-    cap = cv2.VideoCapture(a.video)
-    frames = None
-    for f in range(end):
-        assert cap.grab(), f"video ends at frame {f}"
-        if f >= base:
-            img = cap.retrieve()[1]
-            if frames is None:
-                frames = np.empty((end - base, *img.shape), np.uint8)
-            frames[f - base] = img
+    cap, frames, at = cv2.VideoCapture(a.video), {}, -1   # frame -> image, for the crossings in work only
     tracker = live.load("etam-s")
     res, n = [], Counter()
-    for k, ev in enumerate(mine):
-        r, cells = run(tracker, frames, base, tb, per, ev, "cuda")
+    for k, ev in enumerate(mine):   # in the order of their first frame p: frames before p are not necessary again
+        for f in [f for f in frames if f < ev[4]]:
+            del frames[f]
+        while at < ev[5]:
+            assert cap.grab(), f"video ends at frame {at + 1}"
+            at += 1
+            if at >= ev[4]:
+                frames[at] = cap.retrieve()[1]
+        r, cells = run(tracker, frames, tb, per, ev, "cuda")
         res.append(r); n[r["verdict"]] += 1
         if r["verdict"] != "agree" or n["agree"] % 10 == 1:
             strip = np.hstack(cells)

@@ -5,7 +5,8 @@ frame ``p`` on; ``final`` says where each track box is at the end: "own" (on its
 track's object), "off" (on a third object), "gone" (ended) or "unknown". ``switch`` is the frame where it left.
 
   other  the rest of the track takes the id the other object had at ``p`` if that id is free from there
-         (the other track ended, or left its object too); if not, a new id
+         (the other track ended, or left its object too); if not, a new id. If the other track ends some frames
+         later inside the window, the id is taken from the frame after its last box.
   off    the rest of the track gets a new id, but only if another track is on its mask at the end ("claimed"):
          a mask that no track follows can be luggage, and then the box that left it was right
 
@@ -31,8 +32,18 @@ def repair_tracks(tracks: list[dict], events: list[dict], **limits) -> tuple[lis
     by_id = {t["id"]: t for t in tracks}
     cuts = {i: [(-1, i)] for i in by_id}           # track id -> [(from frame, id it has from there)]
     next_id = max(by_id, default=0) + 1
-    n = dict(events=len(events), bad_mask=0, stale=0, unclaimed=0, relabelled=0, cut=0, collisions=0)
+    n = dict(events=len(events), bad_mask=0, stale=0, unclaimed=0, relabelled=0, delayed=0, cut=0, collisions=0)
     label = lambda i, f: [l for c, l in cuts[i] if c <= f][-1]  # noqa: E731
+    seen = {i: np.array([f["frame"] for f in t["frames"]]) for i, t in by_id.items()}
+
+    def taken(l, x, lo):
+        """The frames >= lo of track x where another track has id l."""
+        mine, hit = seen[x][seen[x] >= lo], [np.empty(0, int)]
+        for i, c in cuts.items():
+            for (c0, lab), (c1, _) in zip(c, c[1:] + [(np.inf, None)]):
+                if lab == l and i != x:
+                    hit.append(np.intersect1d(mine, seen[i][(seen[i] >= c0) & (seen[i] < c1)]))
+        return np.concatenate(hit)
 
     moved = [e for e in events if e["switch"]]
     for ev in sorted(moved, key=lambda e: min(e["switch"].values())):
@@ -43,7 +54,7 @@ def repair_tracks(tracks: list[dict], events: list[dict], **limits) -> tuple[lis
         if a not in by_id or b not in by_id:
             continue
         before = {a: label(a, ev["p"]), b: label(b, ev["p"])}   # the id of each mask's object
-        new = {}
+        new, took = {}, []
         both = max(ev["switch"].values()) if len(ev["switch"]) == 2 else None
         for x, y in ((a, b), (b, a)):
             state, f = ev["final"][str(x)], ev["switch"].get(str(x))
@@ -55,11 +66,19 @@ def repair_tracks(tracks: list[dict], events: list[dict], **limits) -> tuple[lis
             elif state == "off" and not ev["checks"][str(x)].get("claimed", True):
                 n["unclaimed"] += 1
             elif state == "other" and ev["final"][str(y)] in ("gone", "other", "off"):
-                new[x] = (f, before[y]); n["relabelled"] += 1
+                new[x] = (f, before[y]); took.append(x); n["relabelled"] += 1
             else:
                 new[x] = (f, next_id); next_id += 1; n["cut"] += 1
         for x, c in new.items():
             cuts[x].append(c)
+        for x in took:   # here, not at the end: a later event must read the id that the track really has
+            f, l = new[x]
+            if len(hit := taken(l, x, f)):
+                last = int(hit.max())
+                if last <= ev.get("q", last) and (seen[x] > last).any():   # the other track ends in the window
+                    cuts[x][-1] = (last + 1, l); n["delayed"] += 1
+                else:
+                    cuts[x][-1] = (f, next_id); next_id += 1; n["relabelled"] -= 1; n["cut"] += 1
 
     out: dict[int, dict] = {}                      # new id -> {frame: (box entry, class)}
     parts = []                                     # one part per (track, id it has): [first frame, id, track id, frames]

@@ -28,7 +28,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("video"); ap.add_argument("tracks")
     ap.add_argument("--device", default="0")
-    ap.add_argument("--models", nargs="+", default=["resnet18_256", "osnet_ain_x0_25", "osnet_ain_x1_0"])
+    ap.add_argument("--models", nargs="+", default=["resnet18_256"], help="osnet_* need ../osnet")
     ap.add_argument("--gaps", type=int, nargs="+", default=[15, 30, 60, 150])
     ap.add_argument("--step", type=int, default=15, help="sample every N frames")
     ap.add_argument("--min-h", type=float, default=48)

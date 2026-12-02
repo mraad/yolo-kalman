@@ -84,15 +84,16 @@ def load_gt(seq, vis):
 
 
 def auc(pos, neg):
-    x = np.concatenate([pos, neg]); r = x.argsort().argsort() + 1
-    return (r[len(pos):].sum() - len(neg) * (len(neg) + 1) / 2) / (len(pos) * len(neg))
+    """P(pos < neg) + P(pos == neg) / 2."""
+    s = np.sort(pos)
+    return (np.searchsorted(s, neg, "left").sum() + np.searchsorted(s, neg, "right").sum()) / (2 * len(pos) * len(neg))
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default="data/mot17/mot17/val")
     ap.add_argument("--device", default="0")
-    ap.add_argument("--models", nargs="+", default=["resnet18", "dinov2s"])
+    ap.add_argument("--models", nargs="+", default=["resnet18"], help="dinov2* need the transformers package, osnet_* need ../osnet")
     ap.add_argument("--gaps", type=int, nargs="+", default=[1, 15, 30])
     ap.add_argument("--vis", type=float, default=0.3)
     ap.add_argument("--window", type=int, default=0, help="also compare means over K frames: the K frames up to t against the "
@@ -107,7 +108,7 @@ def main():
         wres = {g: ([], []) for g in a.gaps}
         for seq in seqs:
             gt, files = load_gt(seq, a.vis)
-            first = int(gt[:, 0].min())
+            first = int(files[0].stem)   # the frame number of the first image, also if no kept box is on it
             per = {}   # frame -> (ids, boxes xyxy, emb)
             for t in sorted(set(gt[:, 0].astype(int))):
                 r = gt[gt[:, 0] == t]
@@ -150,7 +151,10 @@ def main():
                     near = (box_iou(b, b2) > a.neg_iou).cpu().numpy()
                     res[g][0].append(d[same]); res[g][1].append(d[~same & near])
         for g, (p, n) in res.items():
-            p, n = np.concatenate(p), np.concatenate(n)
+            p, n = (np.concatenate(v) if v else np.empty(0) for v in (p, n))
+            if not len(p) or not len(n):
+                print(f"{name:14s} gap {g:3d}: no pairs", flush=True)
+                continue
             row = [f"T@{q}%pos={np.quantile(p, 1 - q / 100):.3f} rejects {100 * (n > np.quantile(p, 1 - q / 100)).mean():.0f}% neg"
                    for q in (1, 2, 5)]
             print(f"{name:14s} gap {g:3d}: pos {len(p)} neg {len(n)} AUC {auc(p, n):.3f} | " + " | ".join(row), flush=True)

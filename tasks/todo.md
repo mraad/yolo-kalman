@@ -203,5 +203,14 @@ Decision: no merge with TrackAnything (SAM cost grows per object; its licence st
       Mask checks: fill and iou0 catch a mask on a suitcase, not a mask on the floor inside a bad box or on a group.
       Fixed on the way: a swap whose two boxes left at different frames lost its tail to the collision guard.
       Repaired files: <clip>.repaired.tracks.json next to the originals (originals unchanged). No pyright here.
+      After the PR #13 review (same day): an id that is still on the old track is now taken after its last box or the
+      track gets a new id when the event is applied (was: at the end, so a later takeover read a wrong id); a box that
+      is back on its own mask at the end is "unknown" (was: switch at the last frame); cross_masks keeps only the
+      frames of the crossing in work and has --ids. The 18 crossings with a switch at the last frame were computed
+      again on spark3 (7 lost their switch). New numbers: wrong mask 139 / 145 / 1; repairs 72 (40 + 32) / 78 (37 + 41)
+      / 0; top-20 lounge 15, kerbside 14 (id 326 became longer and starts on another person). The numbers above this
+      note are from before these fixes.
+- [ ] open (PR #13 review): merge_tiles uses duplicate_of_better, where a dropped box can still drop a lower box. Greedy
+      NMS changes the tracks, so the full clips and the mask check must run again with it. Not done.
 - [ ] open: ids still move to another person in about 1 of 4 long walks. Not tried: re-ID features trained in-domain,
       masks for a track against people who have no track, the 380 / 575 overlaps where a track starts inside the overlap

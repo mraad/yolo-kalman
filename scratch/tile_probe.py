@@ -34,10 +34,12 @@ def detect(imgs):
 
 cap = cv2.VideoCapture(a.video)
 tot = {"full": np.zeros(len(TH), int), "tiles": np.zeros(len(TH), int)}
-for n, f in enumerate(a.frames):
+n = 0   # frames that were read
+for f in a.frames:
     cap.set(cv2.CAP_PROP_POS_FRAMES, f)
     ok, img = cap.read()
     if not ok:
+        print(f"frame {f}: not read")
         continue
     img = img[y0:y1, x0:x1]
     H, W = img.shape[:2]
@@ -66,6 +68,7 @@ for n, f in enumerate(a.frames):
             cv2.rectangle(img, (int(b[0]), int(b[1])), (int(b[2]), int(b[3])), (0, 0, 255), 2)
         cv2.imwrite(a.out, img)
         print(f"frame {f}: full {len(f35)} boxes >= 0.35, tiles add {len(new)} (red)")
+    n += 1
 print("score >=", TH)
 for k, v in tot.items():
-    print(f"{k:6s}", v.tolist(), f"over {len(a.frames)} frames")
+    print(f"{k:6s}", v.tolist(), f"over {n} frames")

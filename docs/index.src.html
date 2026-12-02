@@ -759,7 +759,7 @@ for a in frames annotations public-detections; do curl -sSfL -o val-$a.zip $B/mo
   <li>Track people.<pre><code>./run.sh scripts/track.py clips/gate.mp4 --out results/gate --overlay \
   --engine models/yolo26m_736x1280_b16_e2e_fp16.engine --crop 166 24 1754 910 \
   --classes 0 --no-reid --lost-s 1 --set new_track_thresh=0.35 high_thresh=0.3</code></pre></li>
-  <li>Or track vehicles. <code>--min-travel 150</code> keeps a track out of the JSON file if it moved less than 150 pixels.<pre><code>./run.sh scripts/track.py clips/plaza.mp4 --out results/plaza --overlay \
+  <li>Or track vehicles. <code>--min-travel 150</code> keeps a track out of the JSON file if its <code>travel_px</code> is less than 150 (section 10.4).<pre><code>./run.sh scripts/track.py clips/plaza.mp4 --out results/plaza --overlay \
   --engine models/yolo26m_736x1280_b16_e2e_fp16.engine --crop 162 22 1752 882 \
   --classes 2 3 5 7 --no-reid --lost-s 1 --min-travel 150</code></pre></li>
   <li>If many objects are small, add <code>--tiles 2</code>. The detector then also looks at 4 tiles of each frame that overlap. The boxes of the tiles and of the full frame are joined, and one tracker gets them. The run is slower.</li>
@@ -852,7 +852,7 @@ uv run python ../yolo-kalman/scratch/cross_masks.py VIDEO \
 <tr><td><code>--lost-s S</code></td><td class="n">8</td><td>Seconds that a lost track stays alive. Use 1 for a fixed view.</td></tr>
 <tr><td><code>--set FIELD=VALUE</code></td><td class="n">none</td><td>Set fields of <code>TrackerConfig</code> (section 10.1). The values are applied after the preset. More than one field is permitted.</td></tr>
 <tr><td><code>--preset</code></td><td class="n">default</td><td><code>crowd</code> and <code>tuned</code> are the MOT17 val settings for pedestrians in a crowd (section 11.5). <code>tuned</code> also sets re-ID to off.</td></tr>
-<tr><td><code>--min-travel PX</code></td><td class="n">0</td><td>Keep a track out of the tracks JSON file if its box centre moved less than PX pixels. The overlay video and the MOT file keep the track.</td></tr>
+<tr><td><code>--min-travel PX</code></td><td class="n">0</td><td>Keep a track out of the tracks JSON file if its <code>travel_px</code> is less than PX (section 10.4). The overlay video and the MOT file keep the track.</td></tr>
 <tr><td><code>--tiles N</code></td><td class="n">0</td><td>Detect also on N × N tiles of the frame (<code>PipelineConfig.tiles</code>, section 10.2). Use 2 for small or far objects. The run is slower.</td></tr>
 <tr><td><code>--overlay</code></td><td class="n">off</td><td>Write <code>&lt;clip&gt;_tracks.mp4</code> with boxes, ids and trails.</td></tr>
 </tbody></table></div>
@@ -870,21 +870,21 @@ uv run python ../yolo-kalman/scratch/cross_masks.py VIDEO \
 <tr><td><code>t</code>, <code>first_t</code>, <code>last_t</code></td><td>Time in seconds: the frame number divided by <code>fps</code>.</td></tr>
 <tr><td><code>class</code></td><td>The class that the track had most frequently.</td></tr>
 <tr><td><code>frames_seen</code></td><td>The number of frames where the track had a box.</td></tr>
-<tr><td><code>travel_px</code></td><td>The diagonal of the rectangle that contains all box centres of the track, in pixels.</td></tr>
+<tr><td><code>travel_px</code></td><td>The diagonal of the rectangle that contains all box centres of the track, in pixels. This is not the length of the path. A track that moves 100 pixels and comes back has 100, not 200.</td></tr>
 <tr><td><code>box</code></td><td>x0, y0, x1, y1 in pixels of the full video frame.</td></tr>
 <tr><td><code>repair</code></td><td>Only in a repaired file: the counts of section 10.5.</td></tr>
 </tbody></table></div>
 
 <h3><span class="num">10.5</span>Mask check and id repair</h3>
-<p><code>scratch/cross_masks.py</code> examines each pair of tracks with boxes that overlap (IoU more than <code>--iou</code>, default 0.15). It starts the mask tracker on the two boxes at the last frame before the overlap where the boxes are apart. It stops when the boxes are apart again, or 30 frames after the overlap. <code>--max-len</code> (default 150 frames) is the limit for the length of an overlap. A pair is not examined if the two tracks never move by their own height, or if the boxes overlap by more than 0.3 at the start frame.</p>
+<p><code>scratch/cross_masks.py</code> examines each pair of tracks with boxes that overlap (IoU more than <code>--iou</code>, default 0.15). It starts the mask tracker on the two boxes at the last frame before the overlap where the boxes are apart. It stops when the boxes are apart again, or 30 frames after the overlap. <code>--max-len</code> (default 150 frames) is the limit for the length of an overlap. A pair is not examined if the two tracks never move by their own height, or if the boxes overlap by more than 0.3 at the start frame. <code>--ids</code> limits the check to the crossings of the given track ids. Only the frames of one crossing are in memory.</p>
 <div class="tbl"><table>
 <thead><tr><th>State of a track at the end</th><th>Meaning</th><th>Repair, from the frame where the box left</th></tr></thead>
 <tbody>
 <tr><td><code>own</code></td><td>The box is on the mask of its object.</td><td>No change.</td></tr>
-<tr><td><code>other</code></td><td>The box is on the mask of the object of the other track.</td><td>The track gets the id that this object had, if that id is free. If the id is not free, the track gets a new id.</td></tr>
+<tr><td><code>other</code></td><td>The box is on the mask of the object of the other track.</td><td>The track gets the id that this object had, if that id is free. If the other track has boxes after this frame and stops in the examined frames, the track gets the id after the last box of the other track. If the id is not free after that, the track gets a new id.</td></tr>
 <tr><td><code>off</code></td><td>The box is on neither mask.</td><td>The track gets a new id, but only if another track is on its mask at the end. A mask without a track can be luggage or the floor.</td></tr>
 <tr><td><code>gone</code></td><td>The track stopped.</td><td>No change.</td></tr>
-<tr><td><code>unknown</code></td><td>The masks are empty or joined, or the vote is not clear.</td><td>No change.</td></tr>
+<tr><td><code>unknown</code></td><td>The masks are empty or joined, or the vote is not clear, or the box was back on its own mask at the end.</td><td>No change.</td></tr>
 </tbody></table></div>
 <p>The repair uses an event only if the two first masks are the objects of their boxes. These options of <code>scripts/track_repair.py</code> set the limits.</p>
 <div class="tbl"><table>
@@ -903,8 +903,9 @@ uv run python ../yolo-kalman/scratch/cross_masks.py VIDEO \
 <tr><td><code>stale</code></td><td>A repair already changed the track after the start frame of the event. The event is not used.</td></tr>
 <tr><td><code>unclaimed</code></td><td>State <code>off</code>, and no other track is on the mask. The event is not used.</td></tr>
 <tr><td><code>relabelled</code></td><td>Track ends that got the id of the object that they are on.</td></tr>
+<tr><td><code>delayed</code></td><td>Part of <code>relabelled</code>: track ends that got the id some frames later, after the last box of the other track.</td></tr>
 <tr><td><code>cut</code></td><td>Track ends that got a new id.</td></tr>
-<tr><td><code>collisions</code></td><td>Parts that got a new id because their frames already had that id.</td></tr>
+<tr><td><code>collisions</code></td><td>Parts that got a new id in a last check because their frames already had that id. The usual value is 0.</td></tr>
 </tbody></table></div>
 
 <!-- ======================================================================= -->
@@ -1057,7 +1058,7 @@ uv run python ../yolo-kalman/scratch/cross_masks.py VIDEO \
 <li>A steep view needs lower start thresholds. On one frame of the gate lounge, the detector gave 48 person boxes with a score of 0.1 or more, but only 15 with a score of 0.6 or more. With the defaults, the tracker followed about 18 people in each frame. With <code>new_track_thresh=0.35</code> and <code>high_thresh=0.3</code>, it followed about 33 of approximately 50.</li>
 <li>Detection tiles find more people. They do not correct identities. With <code>--tiles 2</code>, 6 sampled frames of the gate lounge gave 312 person boxes with a score of 0.35 or more. The full frame alone gave 213. The full run followed 54.6 boxes in each frame (32.8 without tiles) at 16 frames per second with the overlay. A fifth tile over the centre added no boxes.</li>
 <li>An appearance check was measured on the MOT17 val ground truth with <code>scratch/reid_probe.py</code>. It was not built. A threshold that rejects 1% of the correct matches of a person rejects only 32 to 44% of the neighbours with an overlapping box one frame later, and 6 to 9% of them 15 frames later. Person re-ID weights (OSNet-AIN), the ImageNet ResNet-18 and DINOv2-S gave the same result. 1% of the correct matches is one cut in each 100 frames of a track. The gate-lounge recording gave the same result with <code>scratch/reid_probe_tracks.py</code>. For walking people against the people near them, the same threshold rejects 13 to 21% of the neighbours.</li>
-<li>Masks at crossings find id errors. <code>scratch/cross_masks.py</code> starts a mask tracker (EfficientTAM-S from the TrackAnything project) on the two boxes before two tracks overlap. After the overlap, it examines if each box is on its own mask. <code>scripts/track_repair.py</code> then changes the ids in the tracks JSON file. On the gate lounge, 1,755 crossings were examined and 74 repairs were made. On the kerbside view, 841 crossings were examined and 79 repairs were made. At the toll plaza, 59 crossings were examined and no repair was necessary. 7 of 8 sampled repairs were correct. The effect on the 20 tracks that moved farthest is small: 15 rows with one person on the gate lounge (14 before) and 15 on the kerbside view (15 before).</li>
+<li>Masks at crossings find id errors. <code>scratch/cross_masks.py</code> starts a mask tracker (EfficientTAM-S from the TrackAnything project) on the two boxes before two tracks overlap. After the overlap, it examines if each box is on its own mask. <code>scripts/track_repair.py</code> then changes the ids in the tracks JSON file. On the gate lounge, 1,755 crossings were examined and 72 repairs were made. On the kerbside view, 841 crossings were examined and 78 repairs were made. At the toll plaza, 59 crossings were examined and no repair was necessary. 7 of 8 sampled repairs were correct. The effect on the 20 tracks that moved farthest is small: 15 rows with one person on the gate lounge (14 before) and 14 on the kerbside view (15 before). On the kerbside view, one correct track was cut in two, and one track that became longer starts on a different person. The verdict of a crossing can change with the GPU type: 2 of 42 crossings had a different verdict on a second GPU type.</li>
 <li>With the 736 × 1280 engine, the pipeline ran at 115 frames per second on one DGX Spark without the overlay, and at 23 to 28 frames per second with the overlay.</li>
 <li>Not solved: an id moves to another person in about 1 of 5 long walks. People behind counters and people who are almost fully hidden are not detected. At the toll plaza, a track can stay on a white structure after its vehicle has gone.</li>
 </ul>

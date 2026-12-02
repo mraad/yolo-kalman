@@ -30,6 +30,21 @@ def test_swap_exchanges_the_ids_from_the_switch_frame():
     assert n["collisions"] == 0 and [len(t["frames"]) for t in out] == [10, 10] and frames_of(out)[1][6] == (6, 106)
 
 
+def test_id_that_is_still_on_the_old_track_is_taken_after_it_and_a_later_takeover_reads_it():
+    # track 2 goes onto the object of track 1 at frame 5, but track 1 has boxes to frame 7; then track 3 takes it from 2
+    tracks = [track(1, range(8)), track(2, range(21), x=50), track(3, range(10, 41), x=200)]
+    events = [dict(event(1, 2, ("gone", "other"), {2: 5}), q=8), dict(event(2, 3, ("gone", "other"), {3: 22}, p=12), q=25)]
+    out, n = repair_tracks(tracks, events)
+    got = frames_of(out)
+    assert [f for f, _ in got[1]] == list(range(21)) + list(range(22, 41))   # one id: tracks 1, 2 (from 8), 3 (from 22)
+    assert [f for f, _ in got[2]] == list(range(8)) and [f for f, _ in got[3]] == list(range(10, 22))
+    assert (n["relabelled"], n["delayed"], n["cut"], n["collisions"], len(out)) == (2, 1, 0, 0, 3)
+    # the id stays on its track after the window (track 1 goes on to frame 30): a new id, no frame with the id twice
+    tracks[0] = track(1, range(31))
+    out, n = repair_tracks(tracks, [dict(event(1, 2, ("gone", "other"), {2: 5}), q=8)])
+    assert (n["relabelled"], n["cut"], n["collisions"]) == (0, 1, 0) and [f for f, _ in frames_of(out)[4]] == list(range(5, 21))
+
+
 def test_takeover_gives_the_object_its_id_back_and_chains():
     # object A: track 1 (frames 0-4), then track 2 took it (from 5), then track 3 took it (from 12)
     tracks = [track(1, range(5)), track(2, range(12), x=50), track(3, range(8, 20), x=200)]

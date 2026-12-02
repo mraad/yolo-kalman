@@ -49,8 +49,9 @@ def main():
                     help="detect also on N x N overlapping tiles of the frame (small or far objects): 1 + N*N "
                          "detector images per frame, one tracker on the merged boxes")
     ap.add_argument("--min-travel", type=float, default=0.0, metavar="PX",
-                    help="tracks JSON only: leave out tracks whose box centre moved less than this (objects that "
-                         "never move, fragments); the overlay and the MOT file keep them")
+                    help="tracks JSON only: leave out tracks whose travel_px is less than this (the diagonal of the "
+                         "rectangle round all box centres, not the path length: objects that never move, fragments); "
+                         "the overlay and the MOT file keep them")
     ap.add_argument("--set", nargs="*", default=[], metavar="FIELD=VALUE",
                     help="TrackerConfig fields, applied after the preset, e.g. --set new_track_thresh=0.35 "
                          "high_thresh=0.3 for steep camera views, where the detector scores real people at 0.2-0.5")
@@ -64,7 +65,7 @@ def main():
             ap.error(f"--set {k}: not a numeric TrackerConfig field")
         old = getattr(tcfg, k)
         setattr(tcfg, k, v.lower() in ("1", "true") if isinstance(old, bool) else type(old)(float(v)))
-    cfg = PipelineConfig(engine=a.engine, chunk=a.chunk, use_reid=not a.no_reid and a.preset != "tuned",
+    cfg = PipelineConfig(engine=a.engine, chunk=a.chunk, use_reid=not a.no_reid and tcfg.use_appearance,
                          max_frames=a.max_frames, classes=a.classes, crop=tuple(a.crop) if a.crop else None, tiles=a.tiles,
                          tracker=tcfg)
     pipe = Pipeline(a.clips, gpu=a.gpu, cfg=cfg)
