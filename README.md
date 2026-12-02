@@ -231,7 +231,8 @@ For a camera that does not move (CCTV) and a recording without ground truth. Res
 # 1. a larger detector engine (small and far objects need it)
 ./run.sh scripts/export_trt.py yolo26m.pt --imgsz 736 1280 --batch 16 --nms-free
 
-# 2. track. --no-reid --lost-s 1: a lost track ends after 1 s and is not given to another object.
+# 2. track. --no-reid --lost-s 1: a lost track ends after 1 s. In that second only a box near its predicted place
+#    can take the id (motion and IoU, no appearance), so an id can still go to another object, but much less often.
 #    People (class 0), steep view: lower start thresholds. Add --tiles 2 for small or far people (about half the speed).
 ./run.sh scripts/track.py clips/gate.mp4 --out results/gate --overlay \
     --engine models/yolo26m_736x1280_b16_e2e_fp16.engine --crop X0 Y0 X1 Y1 \
@@ -248,7 +249,7 @@ For a camera that does not move (CCTV) and a recording without ground truth. Res
 
 # 4. (optional) mask check at crossings. Run it in a TrackAnything checkout next to this one, with its venv and a GPU.
 cd ../TrackAnything
-uv run python ../yolo-kalman/scratch/cross_masks.py VIDEO ../yolo-kalman/results/gate/gate.tracks.json \
+uv run python ../yolo-kalman/scratch/cross_masks.py ../yolo-kalman/clips/gate.mp4 ../yolo-kalman/results/gate/gate.tracks.json \
     --out ../yolo-kalman/results/gate/cross
 #    only the crossings of some tracks: --ids 31 944. Memory: only the frames of the crossing in work.
 #    more GPUs: one process per GPU, each takes a time slice of the clip

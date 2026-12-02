@@ -774,7 +774,7 @@ for a in frames annotations public-detections; do curl -sSfL -o val-$a.zip $B/mo
 <p>Use this procedure after procedure 9.14, if the contact sheets show rows with more than one person. A mask tracker follows the two objects of each crossing. If a track box ends on the mask of the other object, the id is changed. The procedure needs a checkout of the TrackAnything project next to this project, and a GPU.</p>
 <ol class="steps">
   <li>Go to the TrackAnything folder. Run the mask check with its environment.<pre><code>cd ../TrackAnything
-uv run python ../yolo-kalman/scratch/cross_masks.py VIDEO \
+uv run python ../yolo-kalman/scratch/cross_masks.py ../yolo-kalman/clips/gate.mp4 \
   ../yolo-kalman/results/gate/gate.tracks.json --out ../yolo-kalman/results/gate/cross</code></pre></li>
   <li>If the host has more than one GPU, start one process for each GPU. Each process takes one time slice of the clip. This example is slice 3 of 8.<pre><code>CUDA_VISIBLE_DEVICES=3 uv run python ../yolo-kalman/scratch/cross_masks.py VIDEO TRACKS.json \
   --out DIR --shard 3 8</code></pre></li>
