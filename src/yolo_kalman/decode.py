@@ -114,9 +114,23 @@ class Cropped:
         return None if f is None else f[..., y0:y1, x0:x1].contiguous()
 
 
+def rotation(path: str | Path) -> int:
+    """The rotation flag of the video in degrees (portrait phone clips have one), 0 if none."""
+    import cv2
+
+    cap = cv2.VideoCapture(str(path))
+    r = int(cap.get(cv2.CAP_PROP_ORIENTATION_META) or 0) % 360
+    cap.release()
+    return r
+
+
 def open_source(path: str | Path, gpu: int = 0, chunk: int = 8, prefer: str = "nvdec", crop=None):
     src = None
-    if prefer == "nvdec":
+    if prefer == "nvdec" and rotation(path):
+        # NVDEC gives the stored picture, OpenCV the turned one: people on their side, and boxes that do not fit
+        # the frames that scripts/track_sheet.py and scripts/cross_masks.py read with OpenCV
+        print(f"[decode] {path} has a rotation flag: using OpenCV, which turns the frames")
+    elif prefer == "nvdec":
         try:
             src = NvDecSource(path, gpu=gpu, chunk=chunk)
         except Exception as e:  # noqa: BLE001

@@ -39,11 +39,13 @@ def track_stats(tracks, fps: float, reacq_min_gap: int = 5):
     }
 
 
-def write_mot(tracks, path):
+def write_mot(tracks, path, offset=(0, 0)):
+    """MOT text: frame (from 1), id, x, y, w, h, score, class. ``offset`` (x, y) as in :func:`write_json`."""
+    ox, oy = offset
     with open(path, "w") as f:
         for t, (ids, boxes, scores, cls) in enumerate(tracks):
             for i, b, s, c in zip(ids, boxes, scores, cls):
-                f.write(f"{t + 1},{int(i)},{b[0]:.1f},{b[1]:.1f},{b[2] - b[0]:.1f},{b[3] - b[1]:.1f},{s:.3f},{int(c)},-1,-1\n")
+                f.write(f"{t + 1},{int(i)},{b[0] + ox:.1f},{b[1] + oy:.1f},{b[2] - b[0]:.1f},{b[3] - b[1]:.1f},{s:.3f},{int(c)},-1,-1\n")
 
 
 def write_json(tracks, path, fps: float, names: dict[int, str] | None = None, offset=(0, 0), video: str = "",

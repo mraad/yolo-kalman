@@ -16,7 +16,7 @@ Writes <out>/events_<shard>.json and one strip per event that is not "agree" (pl
 mask A green, mask B magenta, track boxes in the same colours. Shards are time slices. Only the frames of the
 crossings in work are in memory.
 
-usage (from the TrackAnything folder, its venv): python ../yolo-kalman/scratch/cross_masks.py VIDEO TRACKS.json --out DIR
+usage (from the TrackAnything folder, its venv): python ../yolo-kalman/scripts/cross_masks.py VIDEO TRACKS.json --out DIR
        [--max-frame N] [--shard I N] [--ids 31 944]
 """
 import argparse
@@ -32,8 +32,10 @@ import torch
 from torchvision.ops import box_iou
 
 torch.set_num_threads(8)   # 8 shards on one host: the default (all cores each) made the event search crawl
-sys.path.insert(0, os.getcwd())
+sys.path.insert(0, os.getcwd())                                        # live: the TrackAnything folder
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))   # yolo_kalman.repair needs numpy only
 import live  # noqa: E402
+from yolo_kalman.repair import crossing_state  # noqa: E402
 
 GREEN, MAGENTA = (60, 220, 60), (220, 60, 220)
 
@@ -153,27 +155,12 @@ def run(tracker, frames, tb, per, ev, dev):
             cells.append(img)
     tracker.set_prompt(None)
 
-    def final(i):   # from the last 5 votes of the track in the last 10 frames
-        v = [(s_, off) for f, s_, off in votes[i] if f > q - 10][-5:]
-        if not v:
-            return "gone"
-        sign = int(np.sign(sum(s_ for s_, _ in v)))
-        if merged >= 5:
-            return "unknown"
-        return "own" if sign > 0 else "other" if sign < 0 else "off" if sum(off for _, off in v) > len(v) / 2 else "unknown"
-
+    state, switch = {}, {}
     for i in (x, y):
         checks[str(i)]["claimed"] = sum(claims[i][-5:]) > len(claims[i][-5:]) / 2
-    state = {x: final(x), y: final(y)}
-    switch = {}
-    for i, v in state.items():
-        if v in ("other", "off"):   # the first frame after the last vote for its own mask where it is on the other / off
-            last_own = max((f for f, s_, _ in votes[i] if s_ == 1), default=p)
-            f = next((f for f, s_, off in votes[i] if f > last_own and (s_ == -1 if v == "other" else off)), None)
-            if f is None:   # its last vote is for its own mask: the box came back, there is no frame where it left
-                state[i] = "unknown"
-            else:
-                switch[i] = f
+        state[i], f = crossing_state(votes[i], p, q, merged)
+        if f is not None:
+            switch[i] = f
     st = sorted(state.values())
     verdict = ("swap" if st == ["other", "other"] else "takeover" if st == ["gone", "other"] else "onto_other" if "other" in st
                else "off" if "off" in st else "agree" if "own" in st else "unclear")

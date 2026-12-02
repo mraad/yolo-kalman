@@ -1,5 +1,7 @@
 """Id repair of a tracks JSON from mask-check events (no GPU)."""
-from yolo_kalman.repair import repair_tracks
+import pytest
+
+from yolo_kalman.repair import crossing_state, repair_tracks
 
 OK = {"iou0": 0.9, "fill": 0.5, "growth": 1.2, "claimed": True}
 
@@ -76,3 +78,22 @@ def test_events_with_a_bad_mask_or_older_than_a_repair_change_nothing():
     events = [event(1, 2, ("off", "own"), {1: 4}), event(1, 2, ("other", "own"), {1: 8}, p=2)]
     out, n = repair_tracks(tracks, events)
     assert n["stale"] == 1 and n["cut"] == 1 and len(out) == 3
+
+
+def test_events_of_another_tracking_run_stop_the_repair():
+    tracks = [track(1, range(10)), track(2, range(10), x=100)]
+    for switch in ({1: 5, 9: 5}, {1: 5, 2: 30}):   # an id that the file does not have; a frame where track 2 has no box
+        with pytest.raises(ValueError, match="not from this tracks file"):
+            repair_tracks(tracks, [event(1, 2, ("other", "other"), switch)])
+
+
+def test_crossing_state_from_the_votes():
+    own, other, off = (1, False), (-1, False), (0, True)
+    votes = lambda *v: [(10 + k, s, o) for k, (s, o) in enumerate(v)]   # noqa: E731  frames 10, 11, ...
+    assert crossing_state(votes(*[own] * 8), 10, 17) == ("own", None)
+    assert crossing_state(votes(*[own] * 3, *[other] * 5), 10, 17) == ("other", 13)   # left at frame 13
+    assert crossing_state(votes(*[own] * 3, *[off] * 5), 10, 17) == ("off", 13)
+    # on the other mask, but its last vote is for its own mask: it came back, so no frame where it left
+    assert crossing_state(votes(own, *[other] * 4, own), 10, 15) == ("unknown", None)
+    assert crossing_state(votes(*[own] * 3), 10, 30) == ("gone", None)                 # no box in the last 10 frames
+    assert crossing_state(votes(*[other] * 8), 10, 17, merged=5) == ("unknown", None)  # the two masks became one

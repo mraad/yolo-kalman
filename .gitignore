@@ -15,3 +15,15 @@ data/synth/*.mp4
 data/mot17/
 results/mot17*/dets/
 results/mot17*/tracks_cmc/
+# no video file in this public repo, in any folder: tests make their clips, docs use docs/img
+*.[mM][pP]4
+*.[wW][eE][bB][mM]
+*.[mM][oO][vV]
+*.[aA][vV][iI]
+*.[mM][kK][vV]
+*.[mM]4[vV]
+*.[oO][gG][vV]
+*.[mM][pP][gG]
+*.[mM][pP][eE][gG]
+*.3[gG][pP]
+*.[tT][sS]

@@ -170,12 +170,14 @@ overlay writer downloads frames).
 **What works for decode:** PyNvVideoCodec 2.2.4 NVDEC decodes the VP9 WebM clips and the MPEG-4
 synthetic clips: about 5,000 fps for one 480p stream and about 20,000 fps aggregate for 16 decoders.
 torchcodec was not needed (it also needs system FFmpeg libs, which are not installed). OpenCV CPU decode
-is the fallback.
+is the fallback. It is also used for a clip with a rotation flag (a portrait phone video): NVDEC does not turn
+the frames.
 
 **Detector:** `scripts/export_trt.py` exports to TensorRT FP16 with a dynamic batch of up to 64 at
 384×640. Both the NMS-free end2end head (default) and the raw one-to-many head (with our own one-call
 GPU `batched_nms`) work, and outputs match Ultralytics `predict`. The TensorRT export **worked**; the
-torch FP16 fallback (`TorchYolo`) exists but was not needed. The engine alone does about 3,300 img/s
+torch FP16 detector (`TorchYolo`, for a `.pt` file) exists but was not needed. An engine that does not load
+stops the run (it does not change to `TorchYolo`). The engine alone does about 3,300 img/s
 per GPU (batch 32–64). The detector sits behind the small `Detector` protocol (`detector.py`):
 letterboxed fp16 batch in, padded GPU tensors out. A permissive detector (YOLOX, RT-DETR/D-FINE) can be
 dropped in. I did not build one; see "not done".
@@ -221,7 +223,7 @@ For a camera that does not move (CCTV) and a recording without ground truth. Res
 | `--tiles N` | `detector.tile_grid`, `detector.merge_tiles`, `PipelineConfig.tiles` | Run the detector on the frame and on N×N tiles that overlap by 20% (1 + N×N detector images per frame). Boxes that a tile edge cuts are dropped, boxes of one object are joined, one tracker gets the result. All clips of one run must have one frame size. |
 | `<clip>.tracks.json` | `summary.write_json` | Written by every `track.py` run: one entry per track id (layout below). |
 | contact sheets | `scripts/track_sheet.py` | One row per track id with crops from the start to the end of the track: the check when there is no ground truth. |
-| mask check at crossings | `scratch/cross_masks.py` | Follows the two objects of a crossing with masks (EfficientTAM-S from a TrackAnything checkout) and writes for each crossing where each track box ended. |
+| mask check at crossings | `scripts/cross_masks.py` | Follows the two objects of a crossing with masks (EfficientTAM-S from a TrackAnything checkout) and writes for each crossing where each track box ended. |
 | id repair | `yolo_kalman/repair.py`, `scripts/track_repair.py` | Changes ids in a tracks JSON from the events of the mask check. No GPU, no video. |
 | probes | `scratch/tile_probe.py`, `scratch/reid_probe.py`, `scratch/reid_probe_tracks.py` | The measurements behind "tiles" and "appearance check" under Results. |
 | tests | `tests/test_summary.py`, `tests/test_repair.py`, `tests/test_detector.py` | Tracks JSON, id repair, tile merge. |
@@ -249,7 +251,7 @@ For a camera that does not move (CCTV) and a recording without ground truth. Res
 
 # 4. (optional) mask check at crossings. Run it in a TrackAnything checkout next to this one, with its venv and a GPU.
 cd ../TrackAnything
-uv run python ../yolo-kalman/scratch/cross_masks.py ../yolo-kalman/clips/gate.mp4 ../yolo-kalman/results/gate/gate.tracks.json \
+uv run python ../yolo-kalman/scripts/cross_masks.py ../yolo-kalman/clips/gate.mp4 ../yolo-kalman/results/gate/gate.tracks.json \
     --out ../yolo-kalman/results/gate/cross
 #    only the crossings of some tracks: --ids 31 944. Memory: only the frames of the crossing in work.
 #    more GPUs: one process per GPU, each takes a time slice of the clip
@@ -465,7 +467,7 @@ result below is from looking at those rows: no ground truth, so no HOTA.
   nearby, AUC 0.90 to 0.93 over 0.5 to 1 s and 0.76 to 0.78 over 5 s, and the 1% threshold rejects 13 to 21% of
   the neighbours. Seated people separate well (AUC 0.998) but they do not swap. A walking person seen from
   above changes as much in a second as two neighbours differ.
-* **Masks at crossings find id errors; the repair is a post-pass.** `scratch/cross_masks.py` (needs a
+* **Masks at crossings find id errors; the repair is a post-pass.** `scripts/cross_masks.py` (needs a
   checkout of the TrackAnything project for EfficientTAM-S) starts a mask tracker on both boxes before two
   tracks overlap and looks after the overlap whether each box is still on its own mask.
   `scripts/track_repair.py` then changes ids in the tracks JSON (`yolo_kalman/repair.py`): a track that ends
