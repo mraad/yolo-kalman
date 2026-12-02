@@ -4,6 +4,7 @@
   decode thread, frames stay in device memory, zero-copy to torch via DLPack).
 * :class:`CpuSource`   -- OpenCV decode + upload (fallback, and for synthetic clips/tests).
 * :class:`ArraySource` -- in-memory frames (tests).
+* :class:`Cropped`     -- any of the above, cut to a rectangle.
 """
 from __future__ import annotations
 
@@ -95,10 +96,30 @@ class ArraySource:
         return torch.from_numpy(np.ascontiguousarray(f.transpose(0, 3, 1, 2))).to(self.device)
 
 
-def open_source(path: str | Path, gpu: int = 0, chunk: int = 8, prefer: str = "nvdec"):
+class Cropped:
+    """A source that keeps only the picture inside ``crop`` = (x0, y0, x1, y1), e.g. without the title
+    bar and side bars of a screen recording. Boxes are then in crop coordinates."""
+
+    def __init__(self, src, crop):
+        x0, y0, x1, y1 = crop
+        h, w = src.hw
+        if not (0 <= x0 < x1 <= w and 0 <= y0 < y1 <= h):
+            raise ValueError(f"crop {crop} is outside the {w}x{h} frame")
+        self.src, self.crop = src, crop
+        self.fps, self.num_frames, self.hw = src.fps, src.num_frames, (y1 - y0, x1 - x0)
+
+    def read(self, n: int | None = None):
+        x0, y0, x1, y1 = self.crop
+        f = self.src.read(n)
+        return None if f is None else f[..., y0:y1, x0:x1].contiguous()
+
+
+def open_source(path: str | Path, gpu: int = 0, chunk: int = 8, prefer: str = "nvdec", crop=None):
+    src = None
     if prefer == "nvdec":
         try:
-            return NvDecSource(path, gpu=gpu, chunk=chunk)
+            src = NvDecSource(path, gpu=gpu, chunk=chunk)
         except Exception as e:  # noqa: BLE001
             print(f"[decode] NVDEC failed for {path}: {e!r}; using OpenCV")
-    return CpuSource(path, gpu=gpu, chunk=chunk)
+    src = src or CpuSource(path, gpu=gpu, chunk=chunk)
+    return Cropped(src, crop) if crop else src

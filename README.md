@@ -186,9 +186,13 @@ dropped in. I did not build one; see "not done".
 ./run.sh scripts/download_clips.py                     # Wikimedia 480p VP9 transcodes -> clips/ (untrusted data)
 ./run.sh scripts/export_trt.py yolo26m.pt --nms-free   # TRT FP16 engine -> models/ (downloads yolo26m.pt)
 ./run.sh scripts/make_synthetic.py                     # synthetic occlusion clips + GT -> data/synth
-REQUIRE_E2E=1 ./run.sh -m pytest -rs -q               # 25 tests (KF, solver vs scipy/lapjv, detector, synthetic, e2e)
+REQUIRE_E2E=1 ./run.sh -m pytest -rs -q               # 34 tests (KF, solver vs scipy/lapjv, detector, synthetic, e2e)
 ./run.sh scripts/eval_synth.py --overlay               # HOTA/IDF1/IDSW + ablations -> results/synth (--assign lapjv)
 ./run.sh scripts/track.py clips/*.webm --out results/real --overlay   # all clips as parallel streams
+./run.sh scripts/track.py clip.mp4 --out results/x --overlay --classes 0 --no-reid --lost-s 1 \
+    --crop X0 Y0 X1 Y1 --set new_track_thresh=0.35 high_thresh=0.3   # people in a fixed camera view (see below)
+#   add --tiles 2 to detect also on 2x2 overlapping tiles (small or far objects; slower)
+./run.sh scripts/track_sheet.py clip.mp4 results/x/clip.tracks.json --out results/x/sheet --top 40 --moving  # one row per id
 ./run.sh scripts/bench.py --streams 1 4 8 16 32 --gpus 0 1 --frames 1200 --repeats 3 --assign gpu_hungarian  # or --assign lapjv
 ./run.sh scripts/bench_table.py "lqreid_gpu_hungarian"     # markdown table from results/bench/bench_<tag>*.json
 python3 scripts/render_docs_media.py --real results/real --synth results/synth   # README GIF + manual figures (needs ffmpeg)
@@ -202,6 +206,114 @@ the venv's 9.24, which breaks every conv.
 The two e2e tests need gitignored files (`models/*.engine`, `clips/`, `data/synth/*.mp4`). Without them
 they skip, and a plain `pytest` still looks green. `REQUIRE_E2E=1` turns a missing file into a failure;
 `-rs` lists any skip. Treat a skip as "occlusion claim not verified".
+
+## Fixed camera views: what was added and how to use it
+For a camera that does not move (CCTV) and a recording without ground truth. Results and reasons:
+"Fixed camera views" under Results. The same steps are procedures 9.14 and 9.15 of the manual.
+
+### What was added
+| part | file | what it does |
+|---|---|---|
+| `--crop X0 Y0 X1 Y1` | `scripts/track.py`, `decode.Cropped`, `PipelineConfig.crop` | Track inside one rectangle of the frame (a screen recording without its title bar and side bars). Boxes in the output files stay in full-frame pixels; the overlay video shows the rectangle. |
+| `--set FIELD=VALUE ...` | `scripts/track.py` | Set any `TrackerConfig` field from the command line, after the preset. Example: `--set new_track_thresh=0.35 high_thresh=0.3`. |
+| `--preset default\|crowd\|tuned` | `scripts/track.py` | `crowd` and `tuned` are the MOT17 val settings for crowded pedestrians; `tuned` also turns re-ID off. |
+| `--min-travel PX` | `scripts/track.py`, `summary.write_json` | Leave a track out of the tracks JSON if its `travel_px` is less than PX. `travel_px` is the diagonal of the rectangle round all box centres of the track, not the length of the path: a track that goes 100 px and comes back has 100, not 200. For objects that never move and for fragments. The overlay and the MOT file keep it. |
+| `--tiles N` | `detector.tile_grid`, `detector.merge_tiles`, `PipelineConfig.tiles` | Run the detector on the frame and on N×N tiles that overlap by 20% (1 + N×N detector images per frame). Boxes that a tile edge cuts are dropped, boxes of one object are joined, one tracker gets the result. All clips of one run must have one frame size. |
+| `<clip>.tracks.json` | `summary.write_json` | Written by every `track.py` run: one entry per track id (layout below). |
+| contact sheets | `scripts/track_sheet.py` | One row per track id with crops from the start to the end of the track: the check when there is no ground truth. |
+| mask check at crossings | `scratch/cross_masks.py` | Follows the two objects of a crossing with masks (EfficientTAM-S from a TrackAnything checkout) and writes for each crossing where each track box ended. |
+| id repair | `yolo_kalman/repair.py`, `scripts/track_repair.py` | Changes ids in a tracks JSON from the events of the mask check. No GPU, no video. |
+| probes | `scratch/tile_probe.py`, `scratch/reid_probe.py`, `scratch/reid_probe_tracks.py` | The measurements behind "tiles" and "appearance check" under Results. |
+| tests | `tests/test_summary.py`, `tests/test_repair.py`, `tests/test_detector.py` | Tracks JSON, id repair, tile merge. |
+
+### Step by step
+```bash
+# 1. a larger detector engine (small and far objects need it)
+./run.sh scripts/export_trt.py yolo26m.pt --imgsz 736 1280 --batch 16 --nms-free
+
+# 2. track. --no-reid --lost-s 1: a lost track ends after 1 s. In that second only a box near its predicted place
+#    can take the id (motion and IoU, no appearance), so an id can still go to another object, but much less often.
+#    People (class 0), steep view: lower start thresholds. Add --tiles 2 for small or far people (about half the speed).
+./run.sh scripts/track.py clips/gate.mp4 --out results/gate --overlay \
+    --engine models/yolo26m_736x1280_b16_e2e_fp16.engine --crop X0 Y0 X1 Y1 \
+    --classes 0 --no-reid --lost-s 1 --set new_track_thresh=0.35 high_thresh=0.3
+#    Vehicles (car, motorcycle, bus, truck), without the ones that never move:
+./run.sh scripts/track.py clips/plaza.mp4 --out results/plaza --overlay \
+    --engine models/yolo26m_736x1280_b16_e2e_fp16.engine --crop X0 Y0 X1 Y1 \
+    --classes 2 3 5 7 --no-reid --lost-s 1 --min-travel 150
+#    -> results/gate/gate.tracks.json, gate.mot.txt, gate_tracks.mp4 (with --overlay), summary.json
+
+# 3. look at the result: 20 rows per page, one row per id. Same object in every crop of a row = the id held.
+./run.sh scripts/track_sheet.py clips/gate.mp4 results/gate/gate.tracks.json \
+    --out results/gate/sheet --top 40 --moving --crops 10      # --moving: farthest travel; else most frames; or --ids 5 9
+
+# 4. (optional) mask check at crossings. Run it in a TrackAnything checkout next to this one, with its venv and a GPU.
+cd ../TrackAnything
+uv run python ../yolo-kalman/scratch/cross_masks.py ../yolo-kalman/clips/gate.mp4 ../yolo-kalman/results/gate/gate.tracks.json \
+    --out ../yolo-kalman/results/gate/cross
+#    only the crossings of some tracks: --ids 31 944. Memory: only the frames of the crossing in work.
+#    more GPUs: one process per GPU, each takes a time slice of the clip
+#    CUDA_VISIBLE_DEVICES=3 uv run python ... --out DIR --shard 3 8      (shards 0..7 of 8)
+#    -> DIR/events_<shard>.json, DIR/strips/<verdict>_<a>_<b>_<frame>.jpg (every crossing that is not "agree")
+
+# 5. repair the ids
+cd ../yolo-kalman
+./run.sh scripts/track_repair.py results/gate/gate.tracks.json results/gate/cross/events_*.json \
+    --out results/gate/gate.repaired.tracks.json
+#    prints the counts, e.g. {'events': 1755, 'bad_mask': 46, 'stale': 14, 'unclaimed': 19, 'relabelled': 40, 'delayed': 8, 'cut': 32, 'collisions': 0}
+
+# 6. contact sheets of the repaired file, to compare with step 3
+./run.sh scripts/track_sheet.py clips/gate.mp4 results/gate/gate.repaired.tracks.json --out results/gate/repaired_sheet --top 40 --moving --crops 10
+```
+The repair writes a new file. The first tracks JSON, the MOT file and the overlay video keep the first ids.
+
+### The tracks file (`<clip>.tracks.json`)
+```json
+{"video": "gate.mp4", "fps": 30.0, "frame_count": 18040, "box": "x0,y0,x1,y1 in video pixels",
+ "tracks": [{"id": 7, "class": "person", "first_frame": 12, "last_frame": 480, "first_t": 0.4, "last_t": 16.0,
+             "frames_seen": 469, "travel_px": 812.4,
+             "frames": [{"frame": 12, "t": 0.4, "score": 0.71, "box": [611.0, 402.5, 668.0, 540.0]}]}]}
+```
+`frame` counts from 0. `t` is `frame / fps` in seconds. `class` is the class the track had most often. `travel_px`
+is the diagonal of the rectangle that holds every box centre of the track. `frames` has one entry for each frame
+where the track had a box. A repaired file has the same layout and one more entry, `"repair"`, with the counts.
+
+### How the mask check and the repair decide
+The check looks at each pair of tracks whose boxes overlap (IoU > `--iou`, default 0.15). It starts the mask
+tracker on both boxes at the last frame before the overlap where they are apart (IoU < 0.05 in the 45 frames
+before; if there is none, the frame with the least overlap), and runs it until the boxes are apart again or 30
+frames after the overlap (`--max-len`, default 150, limits the overlap). Then it votes where each track box is:
+
+| state of a track at the end | meaning | what the repair does from the frame where the box left |
+|---|---|---|
+| `own` | on the mask of its object | nothing |
+| `other` | on the mask of the other track's object | the track takes the id that object had, if that id is free from there (the other track ended, or also left its object); if not, a new id. If the other track still has boxes and ends inside the window, the id is taken after its last box |
+| `off` | on neither mask (a third object) | a new id, but only if another track is on its mask at the end (`claimed`); a mask that no track follows can be luggage or floor |
+| `gone` | the track ended | nothing |
+| `unknown` | masks empty or merged, no clear vote | nothing |
+
+The check leaves out a pair if both tracks never move by their own height (seated people), or if the boxes
+overlap by more than 0.3 at the start frame (a track that starts inside the overlap). A box that is on the other
+mask for some frames and back on its own mask at the end is `unknown`: there is no frame where it left.
+
+The repair uses an event only if both first masks are the objects of their boxes. Limits (options of
+`track_repair.py`): `--max-prompt-iou 0.15` (overlap of the two boxes at the start frame), `--min-iou0 0.5`
+(IoU of the first mask's box and the track box), `--min-fill 0.25` (share of the track box that the mask
+fills), `--max-growth 3.0` (largest mask area / first mask area). The counts it prints:
+
+| count | meaning |
+|---|---|
+| `events` | crossings in the event files |
+| `bad_mask` | events with a box on the wrong mask that fail a limit above: not used |
+| `stale` | a track was already changed after the start frame of this event: not used |
+| `unclaimed` | `off` without another track on the mask: not used |
+| `relabelled` | track ends that took the id of the object they are on |
+| `delayed` | of those, the ones that took the id some frames later: the track that had the id still had boxes, and ended inside the window |
+| `cut` | track ends that got a new id |
+| `collisions` | parts that got a new id at the end because their frames already had that id (a last check; 0 is normal) |
+
+Boxes do not change, only ids. New ids start above the largest id of the file. Look at the strips of the events
+before you trust a repair: the masks can be wrong too (results and limits under "Fixed camera views").
 
 ## Results
 
@@ -314,6 +426,67 @@ turns that off when re-ID embeddings are given (47.5 HOTA), but on the GIF clip 
 are this tracker's purpose. The rest of the gap is the ImageNet ResNet-18 embeddings (wrong appearance
 matches in crowds). Turning re-ID, both low-quality scales and the gate off gives 51.1, but
 those settings were chosen on this val split (optimistic). Details: [docs/TRACKERS.md](docs/TRACKERS.md).
+
+### Fixed camera views: people and vehicles (no ground truth)
+Three private CCTV recordings (10 to 14 minutes each, 30 fps, about 1,590×890 after `--crop`; not in this
+repository): a kerbside view, a gate lounge seen from above, and a toll plaza. `scripts/track.py` writes
+`<clip>.tracks.json` (one entry per track id: class, first/last frame, `travel_px`, and frame, time, score and
+box per frame, in full-frame pixels). `scripts/track_sheet.py` makes contact sheets, one row per id. The
+result below is from looking at those rows: no ground truth, so no HOTA.
+
+| view | options added to `--no-reid --lost-s 1` | frames | track ids | rows with one object, of the 20 that moved farthest |
+|---|---|---|---|---|
+| gate lounge, people | `--classes 0 --set new_track_thresh=0.35 high_thresh=0.3` | 18,040 | 920 | 15 or 16 |
+| gate lounge, people, `--tiles 2` | same + `--tiles 2` | 18,040 | 1,585 | 14 |
+| kerbside, people | same | 25,192 | 1,287 | 14 (3 changed person, 3 are drivers seen through car windows) |
+| kerbside, people, `--tiles 2` | same + `--tiles 2` | 25,192 | 1,475 | 15 (1 changed person, 4 are drivers) |
+| toll plaza, vehicles | `--classes 2 3 5 7 --min-travel 150` | 18,818 | 256 in the JSON (681 before `--min-travel`) | 20; and 30 of 30 for all tracks of the first minute |
+
+* **The default settings were wrong for these views.** With the 8 s lost buffer and re-ID, a lost track
+  moved to another person or vehicle: about 9 of the 20 rows in the first minute of the gate lounge, and
+  most rows at the toll plaza, where a vehicle goes under the canopy and does not come back. `--no-reid
+  --lost-s 1` ends the track instead. The cost is more ids for one object after an occlusion.
+* **Steep views need lower start thresholds.** On one gate-lounge frame YOLO26m gave 48 person boxes with
+  score ≥ 0.1 but only 15 with score ≥ 0.6 (`new_track_thresh`), and YOLO26x was not better. With the
+  defaults the tracker followed about 18 people per frame; with 0.35 / 0.3 about 33 of roughly 50.
+* **Detection tiles find more people, they do not fix identities.** `--tiles 2` runs the detector on the frame
+  and on 2×2 tiles that overlap by 20%, joins the boxes, and gives them to the one tracker. On 6 sampled
+  gate-lounge frames it gave 312 person boxes with score ≥ 0.35 where the frame alone gave 213 (kerbside 50 / 44,
+  toll plaza vehicles 53 / 44). The full gate-lounge run tracked 54.6 boxes per frame (32.8 without tiles) at
+  16 fps with the overlay. A fifth tile over the centre added no boxes. One tracker per tile was not built:
+  the tracker compares a track only with boxes near it, so a smaller area does not make a crossing easier.
+* **An appearance check was measured and not built.** On MOT17 val ground truth (`scratch/reid_probe.py`): a
+  threshold that rejects 1% of the true matches of a person rejects 32 to 44% of the neighbours whose box
+  overlaps one frame later, and 6 to 9% of them 15 frames later (AUC 0.98 and 0.85). OSNet-AIN person re-ID
+  weights, the ImageNet ResNet-18 of `reid.py` and DINOv2-S gave the same result; so did clean crops only
+  (AUC 0.89 to 0.92) and means over 15 frames (0.87 to 0.88). 1% of true matches is one cut per 100 frames of
+  each track. The gate-lounge footage itself gave the same answer (`scratch/reid_probe_tracks.py`: short walks
+  where a track overlaps no other box are the stand-in identities): for walking people against the people
+  nearby, AUC 0.90 to 0.93 over 0.5 to 1 s and 0.76 to 0.78 over 5 s, and the 1% threshold rejects 13 to 21% of
+  the neighbours. Seated people separate well (AUC 0.998) but they do not swap. A walking person seen from
+  above changes as much in a second as two neighbours differ.
+* **Masks at crossings find id errors; the repair is a post-pass.** `scratch/cross_masks.py` (needs a
+  checkout of the TrackAnything project for EfficientTAM-S) starts a mask tracker on both boxes before two
+  tracks overlap and looks after the overlap whether each box is still on its own mask.
+  `scripts/track_repair.py` then changes ids in the tracks JSON (`yolo_kalman/repair.py`): a track that ends
+  on the other object takes that object's id if it is free, else a new id; a track that left its object is cut.
+  Full clips: gate lounge 1,755 crossings tested, 139 with a box on the wrong mask, 72 repairs applied (40
+  ids given back, 32 cuts); kerbside 841 / 145 / 78; toll plaza 59 / 1 / 0. The rest of the flags fail a mask
+  check (the first mask is not the box, or no other track follows the mask: luggage, floor, a group). By eye,
+  7 of 8 sampled repairs were right. The effect on the 20 tracks that moved farthest is small: gate lounge
+  15 rows with one person (14 before), kerbside 14 (15 before). On the kerbside one good track was cut in two
+  (the mask was on luggage that also has a "person" track), and a correct join made a track long enough to be
+  in the 20: its first 18 frames are on another person, a switch that the check saw and did not use (the mask
+  filled 0.23 of the box, the limit is 0.25). Not tested: 605 / 206 pairs where both tracks never move, 380 / 575
+  overlaps where a track starts inside the overlap, a switch to a person without a track. 10 minutes for the
+  three clips on 8 GPUs. The verdict of a crossing can change with the GPU type: of 42 crossings computed again
+  on a GB10, 2 had another verdict than on the RTX PRO 6000.
+* **Detector input 736×1280** (`export_trt.py --imgsz 736 1280 --batch 16 --nms-free`): 115 fps on one
+  DGX Spark (GB10) without overlay, 23 to 28 fps with the CPU overlay.
+* **Not solved:** an id still moves to another person in about 1 of 5 long walks, mostly when two people
+  cross or one leaves the picture. People behind counters and people who are mostly hidden are not
+  detected. At the toll plaza a track can stay on a white structure after its vehicle has gone (one track
+  of 175 s in the first minute).
 
 ### Throughput (end-to-end: NVDEC → TRT → re-ID → tracker, no overlay)
 `scripts/bench.py`: the 5 longest clips repeated round-robin, 1,200 frames per stream, one worker

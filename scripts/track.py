@@ -1,4 +1,4 @@
-"""Track one or more clips (as parallel streams on one GPU); write overlays, MOT txt and stats.
+"""Track one or more clips (as parallel streams on one GPU); write overlays, MOT txt, tracks JSON and stats.
 
 usage: ./run.sh scripts/track.py clips/*.webm --out results/real --overlay
 """
@@ -13,8 +13,16 @@ import torch
 
 from yolo_kalman.overlay import OverlayWriter
 from yolo_kalman.pipeline import Pipeline, PipelineConfig
-from yolo_kalman.summary import track_stats, write_mot
+from yolo_kalman.summary import track_stats, write_json, write_mot
 from yolo_kalman.tracker import TrackerConfig
+
+
+# same settings as "ours crowd" and "ours tuned" in scratch/eval_mot17.py
+PRESETS = {
+    "default": {},
+    "crowd": dict(low_quality_r_scale_reid=1.0),
+    "tuned": dict(low_quality_r_scale=1.0, low_quality_size_r_scale=1.0, use_appearance=False, gate_chi2=1e9),
+}
 
 
 def main():
@@ -32,11 +40,34 @@ def main():
                     help="assignment solver: batched GPU Hungarian (cascade on GPU) or CPU lap.lapjv reference")
     ap.add_argument("--classes", type=int, nargs="*", default=[0, 1, 2, 3, 5, 7, 14, 15, 16],
                     help="COCO ids: person, bicycle, car, motorcycle, bus, truck, bird, cat, dog")
+    ap.add_argument("--crop", type=int, nargs=4, metavar=("X0", "Y0", "X1", "Y1"),
+                    help="track inside this rectangle only (e.g. a screen recording without its title and side bars)")
+    ap.add_argument("--preset", choices=PRESETS, default="default",
+                    help="default: ids survive occlusion (vehicles). crowd / tuned: the MOT17 val settings for "
+                         "crowded pedestrians (README, MOT17 val); tuned also turns re-ID off")
+    ap.add_argument("--tiles", type=int, default=0, metavar="N",
+                    help="detect also on N x N overlapping tiles of the frame (small or far objects): 1 + N*N "
+                         "detector images per frame, one tracker on the merged boxes")
+    ap.add_argument("--min-travel", type=float, default=0.0, metavar="PX",
+                    help="tracks JSON only: leave out tracks whose travel_px is less than this (the diagonal of the "
+                         "rectangle round all box centres, not the path length: objects that never move, fragments); "
+                         "the overlay and the MOT file keep them")
+    ap.add_argument("--set", nargs="*", default=[], metavar="FIELD=VALUE",
+                    help="TrackerConfig fields, applied after the preset, e.g. --set new_track_thresh=0.35 "
+                         "high_thresh=0.3 for steep camera views, where the detector scores real people at 0.2-0.5")
     a = ap.parse_args()
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    cfg = PipelineConfig(engine=a.engine, chunk=a.chunk, use_reid=not a.no_reid, max_frames=a.max_frames,
-                         classes=a.classes, tracker=TrackerConfig(lost_buffer_s=a.lost_s, assign=a.assign))
+    tcfg = TrackerConfig(lost_buffer_s=a.lost_s, assign=a.assign, **PRESETS[a.preset])
+    for kv in a.set:
+        k, v = kv.split("=", 1)
+        if not isinstance(getattr(tcfg, k, None), (bool, int, float)):
+            ap.error(f"--set {k}: not a numeric TrackerConfig field")
+        old = getattr(tcfg, k)
+        setattr(tcfg, k, v.lower() in ("1", "true") if isinstance(old, bool) else type(old)(float(v)))
+    cfg = PipelineConfig(engine=a.engine, chunk=a.chunk, use_reid=not a.no_reid and tcfg.use_appearance,
+                         max_frames=a.max_frames, classes=a.classes, crop=tuple(a.crop) if a.crop else None, tiles=a.tiles,
+                         tracker=tcfg)
     pipe = Pipeline(a.clips, gpu=a.gpu, cfg=cfg)
     writers = []
     if a.overlay:
@@ -62,6 +93,8 @@ def main():
         st = track_stats(r.tracks, r.fps)
         summary[Path(r.path).name] = st
         write_mot(r.tracks, out / (Path(r.path).stem + ".mot.txt"))
+        write_json(r.tracks, out / (Path(r.path).stem + ".tracks.json"), r.fps, pipe.det.names,
+                   offset=a.crop[:2] if a.crop else (0, 0), video=Path(r.path).name, min_travel=a.min_travel)
         print(f"{Path(r.path).name[:50]:50s} frames={st['frames']:5d} ids={st['unique_ids']:4d} "
               f"ids>=1s={st['ids_ge_1s']:4d} frag={st['fragmentations']:4d} reacq>=1s={st['reappear_after_gap_ge_1s']:3d}")
     summary["_run"] = {"wall_s": wall, "frames": pipe.frames_done, "fps": pipe.frames_done / wall,

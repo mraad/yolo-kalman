@@ -21,7 +21,7 @@ import numpy as np
 import torch
 
 from .decode import open_source
-from .detector import build_detector
+from .detector import Detections, build_detector, merge_tiles, tile_grid
 from .preprocess import letterbox_into, letterbox_params
 from .reid import AppearanceEncoder
 from .tracker import MultiStreamTracker, TrackerConfig
@@ -38,6 +38,9 @@ class PipelineConfig:
     use_reid: bool = True
     reid_min_score: float = 0.5    # embed only detections used by re-ID stages
     decoder: str = "nvdec"
+    crop: tuple[int, int, int, int] | None = None   # x0, y0, x1, y1: track inside this rectangle only
+    tiles: int = 0                 # detect also on n x n overlapping tiles of the frame (small or far objects);
+    tile_overlap: float = 0.2      # the detector then gets 1 + n*n images per frame, the tracker one merged set
     overlap: bool = True
     max_frames: int | None = None  # per stream
     profile: bool = False          # synchronise between stages for an exact time split
@@ -74,13 +77,24 @@ class Pipeline:
         # threads touching the legacy default stream would invalidate the capture.
         self.tracker = MultiStreamTracker(self.S, 30.0, c.tracker, device=gpu,
                                           emb_dim=self.enc.dim if self.enc else 1)
-        self.srcs = [open_source(p, gpu=gpu, chunk=c.chunk, prefer=c.decoder) for p in self.paths]
+        self.srcs = [open_source(p, gpu=gpu, chunk=c.chunk, prefer=c.decoder, crop=c.crop) for p in self.paths]
         for i, src in enumerate(self.srcs):
             self.tracker.reset_stream(i, fps=src.fps)
         self.results = [StreamResult(p, s.fps, s.hw) for p, s in zip(self.paths, self.srcs)]
         H, W = self.det.input_hw
+        self.same_size = len({tuple(s.hw) for s in self.srcs}) == 1
+        # images per frame for the detector: the whole frame, then the tiles
+        self.grid = tile_grid(self.srcs[0].hw, c.tiles, c.tile_overlap) if c.tiles else [(0, 0, 0, 0)]
+        self.P = len(self.grid)
+        if c.tiles:
+            if not self.same_size:
+                raise ValueError("tiles need streams of one frame size")
+            lb = [letterbox_params((h, w), (H, W)) for _, _, w, h in self.grid]
+            self._tile_grid = torch.tensor(self.grid, device=self.dev, dtype=torch.float32)
+            self._tile_ratio = torch.tensor([p[0] for p in lb], device=self.dev)
+            self._tile_pad = torch.tensor([[p[2][1], p[2][0]] for p in lb], device=self.dev, dtype=torch.float32)
         # two input buffers: the reader thread letterboxes chunk k+1 while TensorRT reads chunk k
-        self.inbufs = [torch.empty(self.S * c.chunk, 3, H, W, dtype=torch.float16, device=self.dev)
+        self.inbufs = [torch.empty(self.S * c.chunk * self.P, 3, H, W, dtype=torch.float16, device=self.dev)
                        for _ in range(2)]
         self.inbuf = self.inbufs[0]
         self.lb = [letterbox_params(s.hw, (H, W)) for s in self.srcs]
@@ -94,7 +108,6 @@ class Pipeline:
         self._lb_r = r
         self._lb_off = torch.stack([left, top, left, top], -1)
         self._lb_lim = torch.stack([hw[:, 1], hw[:, 0], hw[:, 1], hw[:, 0]], -1).view(S, 1, 1, 4)
-        self.same_size = len({tuple(s.hw) for s in self.srcs}) == 1
         self.timing = {"decode": 0.0, "preprocess": 0.0, "detect": 0.0, "embed": 0.0, "track": 0.0}
         self.frames_done = 0
         # tracker kernels are tiny and latency-bound: run them on a high-priority stream so they are
@@ -137,8 +150,12 @@ class Pipeline:
         inbuf = self.inbufs[buf]
         if buf_free is not None:
             torch.cuda.current_stream(self.dev).wait_event(buf_free)
+        P = self.P
         for k, i in enumerate(act):
-            letterbox_into(inbuf[k * T:k * T + frames[i].shape[0]], frames[i])
+            f = frames[i]
+            for p, (x, y, w, h) in enumerate(self.grid):   # slot layout: [stream, image of the frame, time]
+                at = (k * P + p) * T
+                letterbox_into(inbuf[at:at + f.shape[0]], f if p == 0 else f[..., y:y + h, x:x + w])
         self._sync()
         t2 = time.perf_counter()
         self.timing["decode"] += t1 - t0
@@ -150,16 +167,21 @@ class Pipeline:
         c, S, T = self.cfg, self.S, self.cfg.chunk
         frames, n, act, buf = part
         t2 = time.perf_counter()
-        d = self.det(self.inbufs[buf][:len(act) * T])
+        P, A = self.P, len(act)
+        d = self.det(self.inbufs[buf][:A * T * P])
         K = d.boxes.shape[1]
+        if P > 1:   # [A,P,T,K] -> [A*T,P,K] -> one merged set per frame, already in frame pixels
+            per_frame = lambda x: x.view(A, P, T, *x.shape[1:]).transpose(1, 2).reshape(A * T, P, *x.shape[1:])
+            d = merge_tiles(Detections(*(per_frame(x) for x in (d.boxes, d.scores, d.cls, d.valid))),
+                            self._tile_grid, self._tile_ratio, self._tile_pad, self.srcs[0].hw, c.nms_iou)
         if len(act) < S:  # scatter back to the full [S*T] layout
             idx = torch.as_tensor(act, device=self.dev)
             full = lambda x: x.new_zeros(S, T, *x.shape[1:]).index_copy_(0, idx, x.view(len(act), T, *x.shape[1:]))
             d = type(d)(*(full(x).flatten(0, 1) for x in (d.boxes, d.scores, d.cls, d.valid)))
         boxes = d.boxes.view(S, T, K, 4)
-        # un-letterbox per stream (vectorised)
-        boxes = (boxes - self._lb_off) / self._lb_r
-        boxes = torch.minimum(boxes.clamp(min=0), self._lb_lim)
+        if P == 1:   # un-letterbox per stream (vectorised); merge_tiles has done it for tiles
+            boxes = (boxes - self._lb_off) / self._lb_r
+            boxes = torch.minimum(boxes.clamp(min=0), self._lb_lim)
         ch = _Chunk()
         ch.frames, ch.n = frames, n
         ch.boxes = boxes
@@ -318,6 +340,7 @@ class Pipeline:
     def close(self):
         """Release the decoders (and their threads)."""
         for s in self.srcs:
+            s = getattr(s, "src", s)   # decode.Cropped wraps the decoder
             if hasattr(s, "_dec"):
                 s._dec = None
         import gc
